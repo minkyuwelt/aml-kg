@@ -11,7 +11,7 @@ v1(초안)과 달라진 결정은 ✱ 표시. 바뀐 이유는 모두 2026년 �
 |---|---|---|
 | 기간 | **4주** (2026-12-08 ~ 2027-01-04), 첫 2일은 PoC | 새 기술이 8개 이상 |
 | 인원 | 1인, Claude Code와 짝 작업 | 사용자 |
-| 장비 | ✱ MacBook Pro M6, 통합 메모리 32GB (ADR 0003에서 WSL2 노트북→맥으로 변경) | 사용자 확인 |
+| 장비 | ✱ MacBook Pro M6, 통합 메모리 32GB (ADR 0003). 쓰는 Docker 이미지 전부 arm64 제공 확인(Kafka 4.3, Flink 2.1, Lakekeeper, SeaweedFS, Trino, Neo4j, Postgres 17) | 사용자 확인, `docker manifest inspect` 12/7 |
 | 비용 | 0에 가깝게. 외부 LLM은 합성 데이터 채점 보조에만 | 사용자 |
 | 목적 | 학습 + 포트폴리오. 실제 운영 없음 | 사용자 |
 | 학습 조건 | 기존 기술(Airflow, PostgreSQL, DuckDB, Dagster, ChromaDB, Ollama, FastAPI, React, Streamlit)은 **핵심 학습 대상에서 뺀다**. 부수 자리에서 재사용은 허용 | 사용자 |
@@ -47,14 +47,14 @@ v1(초안)과 달라진 결정은 ✱ 표시. 바뀐 이유는 모두 2026년 �
 | C2 | **노트북 한 대.** ✱ 맥 M6 32GB 통합 메모리. Docker는 GPU를 못 쓴다 | 프로필 분리, llama-server는 Docker 밖(Metal), Docker 16GB 안팎 |
 | C3 | 학습 목표: 공고 요구 기술 중 안 써 본 것 | 기존 도구로 끝나는 자리에도 새 기술 선택 가능. 단 이유를 숨기지 않음 |
 | C4 | 비용 ≈ 0 | 오픈소스, 로컬 |
-| C5 | 라이선스: IBM CDLA-Sharing, OpenSanctions 비상업 무료, OpenSanctions Pairs 라이선스는 **확인 필요** | 개인 학습은 문제없음 |
+| C5 | 라이선스: IBM CDLA-Sharing-1.0, OpenSanctions CC BY-NC 4.0, OpenSanctions Pairs **CC BY-NC 4.0(확인 완료, 12/7)** | 모두 비상업 학습·포트폴리오에는 문제없음. 상업 전환 시 OpenSanctions 라이선스 필요 |
 
 ## 2. 최종 스택 한눈에 보기
 
 | 영역 | 선정 | 새 기술? | 한 줄 이유 | 프로젝트 안 비교군 |
 |---|---|---|---|---|
 | 이벤트 브로커 | **Apache Kafka 4.3** (KRaft 단일 노드) | 🆕 | 소비자 3곳 분배 + 오프셋 재생 (F1) | — (Redpanda는 문서 비교군) |
-| 스트림 처리 | **Apache Flink 2.x, Flink SQL 위주** | 🆕 | 이벤트 시간 창·늦은 거래·체크포인트 복구 (F2, N2) | ✱ RisingWave: 메모리 부족 시 교체 후보, 같은 SQL로 지연 비교 |
+| 스트림 처리 | **Apache Flink 2.1 (Scala 2.12, Java 17) + `iceberg-flink-runtime-2.1` 1.11.x**, Flink SQL 위주 | 🆕 | 이벤트 시간 창·늦은 거래·체크포인트 복구 (F2, N2) | ✱ RisingWave: 메모리 부족 시 교체 후보, 같은 SQL로 지연 비교 |
 | 레이크 테이블 | **Apache Iceberg + Lakekeeper** | 🆕 | 쓰는 동안 읽기, 시간 여행 (F3, N1) | DuckLake 1.0은 Flink 미지원 → 문서 비교군 |
 | 객체 저장소 | **SeaweedFS** (2안 Garage) | 🆕 | MinIO 유지보수 모드 (C4) | — |
 | SQL 엔진 | **Trino** | 🆕 | 학습셋·조사 SQL (F3) | — |
@@ -65,7 +65,7 @@ v1(초안)과 달라진 결정은 ✱ 표시. 바뀐 이유는 모두 2026년 �
 | 에이전트 | **LangGraph** ✱ + 근거 꾸러미·인용 출력 계약·반사실 점검 (2604.19755 구조) | 🆕 | 분기·반복·사람 승인 interrupt (F8, N1) | Pydantic AI(도구 승인 기능)는 문서 비교군 |
 | 자연어 → Cypher | **고정 템플릿 기본 + 검증 장치 붙은 Text2Cypher 실험** | 🆕 | 10B 미만 모델 정확도가 낮다는 벤치마크 → 템플릿이 기본 (F8, N1) | 템플릿 vs Text2Cypher, 질문 40개 |
 | 도구 공개 | **MCP Python SDK** | 🆕 | 외부 AI 클라이언트에서 같은 도구 (F9) | — |
-| LLM 서빙 | ✱ **llama.cpp `llama-server` + Qwen3.5-9B GGUF Q4_K_M** (OpenAI 호환 API) | 🆕 | 8GB에서 도구 호출이 실제로 되는 쪽 (C2, N5) | ✱ vLLM: 4주차 여유 시 같은 요청 20건으로 지연·동시성 비교 (C3 학습 가치) |
+| LLM 서빙 | ✱ **llama.cpp `llama-server` + Qwen3.5-9B GGUF Q4_K_M** (OpenAI 호환 API, Metal, Docker 밖) | 🆕 | 맥에서 도구 호출이 실제로 되고 가장 단순한 쪽 (C2, N5) | ✱ **vllm-metal**(vLLM 공식 Apple Silicon 플러그인, 2026-09): 4주차 여유 시 같은 요청 20건으로 지연·동시성 비교 (C3) |
 | 실험·추적 | **MLflow 3** (`mlflow.langgraph.autolog()`) | 🆕 | 모델 실험 + 에이전트 trace 한곳, Apache-2.0 (N3) | Langfuse(MIT)·Phoenix(ELv2)는 문서 비교군 |
 | 화면 | ✱ **Next.js(TypeScript) + shadcn/ui + TanStack Table + Neo4j NVL(그래프) + CopilotKit/AG-UI(에이전트·승인 패널)** | 🆕 (React만 경험) | 조사관 콘솔: 경보 큐 표, 근거 경로 그래프, STR 초안 승인이 한 화면 (F10, F8, N1) | Streamlit은 1주차 내부 점검용으로만. 컷 라인 시 AG-UI → REST 승인 버튼 |
 | 실행 환경 | Docker Compose 프로필 + Makefile | 재사용 | 필요한 서비스만 켬 (C2) | — |
@@ -176,7 +176,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 | F4 새 계좌(귀납) | ◎ | ◎ | ○ GraphSAGE+ 같은 귀납형이면 ◎, 전이형이면 ✕ | △ |
 | N1 설명 | ◎ SHAP | ◎ 특징 자체가 해석 가능 | △ GATv2 주의 가중치로 부분 설명 | ○ |
 | C1 기간 | ◎ 1일 | ◎ 1일 | △ 3~4일 | ○ |
-| 2026 공개 수치(HI-Small) | — | — | GATv2 설명 가능 모델 AUPRC 64.85%, F1 68.42% (2609.37155, 1차 확인 필요) | — |
+| 2026 공개 수치(HI-Small) | XGBoost AUPRC 38.46% (같은 논문의 기준선) | — | GATv2(양방향 간선 갱신) AUPRC 64.85%, F1 68.42% (2609.37155, 초록·표 확인 완료. 시간 분할 사용) | — |
 
 - **선정**: 셋을 **같은 시간 분할 평가**에 올리고, 결과를 보기 전에 채택 규칙을 고정한다. "GNN은 기준선을 넘을 때만 기본값." 비교군 2는 하루면 만들 수 있고 설명이 좋아 🟢 근거 한 줄을 만들기 쉽다.
 - ✱ GNN은 **귀납형**(GraphSAGE 계열)을 우선한다. 이유: F4대로 새 계좌가 계속 들어오는데, 전이형은 새 노드마다 재학습이 필요하다.
@@ -327,7 +327,8 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 | SeaweedFS/Garage Iceberg 비호환 | 쓰기·목록 오류 | 서로 교체 → 로컬 파일시스템 웨어하우스 |
 | llama-server 도구 호출 불안정 | PoC P2 5/5 실패 | Qwen3-8B → 4B → Ollama |
 | GNN이 기준선 못 넘음 | 3일 뒤 F1·PR-AUC 이하 | XGBoost + 해석 가능 특징으로 마감, 기록 남김 |
-| OpenSanctions Pairs 라이선스 제한 | 확인 결과 | 심은 변형 정답지만 사용, 한계 명시 |
+| ~~OpenSanctions Pairs 라이선스 제한~~ 해소: CC BY-NC 4.0, 비상업 학습 가능 | — | — |
+| PyG GNN이 맥 MPS에서 느리거나 연산 미지원 | 1만 건 표본 1에폭이 CPU보다 느림 | `PYTORCH_ENABLE_MPS_FALLBACK=1` → 전부 CPU → 모델 축소. GNN은 3일 상한 유지 |
 | 일정 초과 | 주말 점검 미달 | 컷 라인 순서대로 |
 
 ## 6. 일정 (4주, 2026-12-08 ~ 2027-01-04) — v1에서 바뀐 부분만 ✱
@@ -360,7 +361,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 ### 4주차 MCP·평가·마무리
 - MCP 서버, Claude Desktop 시연
 - 평가: 질문 40개, STR 20건 사람 채점(+인용 유효율·근거 지지율 자동), 지연 측정, Flink 복구·Neo4j 재생성
-- ✱ 선택 과제(남으면): vLLM 비교, Tide 데이터 일반화 점검, Kafka share group 경보 큐
+- ✱ 선택 과제(남으면): vllm-metal 비교, Tide 데이터 일반화 점검, Kafka share group 경보 큐
 - README, `docs/decisions/`, 포트폴리오
 
 ### 컷 라인
@@ -376,6 +377,19 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 
 P1(Flink SQL → Iceberg → Trino) 최소 `docker-compose.yml`과 Flink SQL 스크립트. 시작할 때 Kafka와 Flink부터 설명한다.
 
+## 7. 열린 항목 정리 (2026-12-07, 맥북 없이 확인한 것)
+
+| 항목 | 결과 | 반영 |
+|---|---|---|
+| OpenSanctions Pairs 라이선스 | CC BY-NC 4.0 (HF 카드·논문 본문). 비상업 학습 가능. v1 스냅샷은 2025-12-09 고정판 | C5 해소. 1차 정답지로 확정 |
+| GATv2 논문(2609.37155) | 실재. HI-Small, 시간 분할, AUPRC 64.85%, F1 68.42%, XGBoost 기준선 38.46% | 결정 5 비교표 갱신. 우리 기준선 목표치의 참고선 |
+| Flink ↔ Iceberg 버전 | Iceberg 다중 엔진 표: Flink 2.1은 Iceberg 1.11.0부터, `iceberg-flink-runtime-2.1`. 공식 예시도 Flink 2.1 + Iceberg 1.11 | Flink 2.1.0-scala_2.12-java17 + Iceberg 1.11.x로 고정 |
+| Docker 이미지 arm64 | 전부 arm64 매니페스트 있음 | 맥에서 에뮬레이션 없이 실행 |
+| vLLM 비교군(맥) | vLLM 코어는 맥 미지원. 공식 플러그인 `vllm-metal`(Docker가 만들어 vLLM 프로젝트에 기부, MLX+Metal) 있음. 1B 모델에서 llama.cpp가 1.2~1.3배 빠르다는 측정 | 비교군을 vllm-metal로 유지. 4주차 선택 과제 |
+| llama.cpp 맥 성능 | Qwen3.5-9B Q4_K_M: M4 24GB 급에서 20 tok/s 안팎, M3 Ultra 78 tok/s. M6 Pro는 그 사이로 추정. MTP 투기 디코딩은 Metal에서 손해 | P2 통과 기준(10초) 충분. MTP 끄기 |
+| PyG on MPS | 2026 1차 자료 없음. PyG 2.3+는 torch_scatter 없이 순수 torch로 동작. PyTorch MPS 폴백 환경변수 있음 | 리스크 표에 추가. 1만 건 표본 측정 뒤 결정 |
+| CopilotKit interrupt | 미확인 (실행 필요) | PoC P4 유지 |
+
 ## 출처
 
 2026 논문·데이터
@@ -385,7 +399,7 @@ P1(Flink SQL → Iceberg → Trino) 최소 `docker-compose.yml`과 Flink SQL 스
 - OpenSanctions Pairs (LLM 98.9% vs 규칙 91.3%): https://arxiv.org/abs/2603.11051 · https://neurips.cc/virtual/2026/poster/139718
 - 연준, 제재 심사 LLM 캐스케이드: https://www.federalreserve.gov/econres/feds/can-llms-improve-sanctions-screening-in-the-financial-system-evidence-from-a-fuzzy-matching-assessment.htm
 - OpenSanctions 실무 글(LLM은 매칭 뒤 단계): https://www.opensanctions.org/articles/2026-05-12-llms-screening/
-- 설명 가능 GATv2, HI-Small AUPRC 64.85%: https://arxiv.org/pdf/2609.37155 (ID 형식 특이, 1차 확인 필요)
+- 설명 가능 GATv2, HI-Small AUPRC 64.85%: https://arxiv.org/abs/2609.37155 (확인 완료)
 - 귀납적 GraphSAGE+ (IBM): https://www.researchgate.net/publication/399666883_A_Scalable_Inductive_Graph_Neural_Network_for_Money_Laundering_Detection
 - GARG-AML 해석 가능 집금·분산 특징: https://arxiv.org/pdf/2506.04292
 - TCEE 시계열 기반 모델 간선 특징(ICAIF '26): https://www.researchgate.net/publication/416527063_Leveraging_Time-Series_Foundation_Models_for_Financial_Crime_Detection
@@ -407,3 +421,8 @@ P1(Flink SQL → Iceberg → Trino) 최소 `docker-compose.yml`과 Flink SQL 스
 - AG-UI interrupt 규약·LangGraph 어댑터: https://docs.ag-ui.com/concepts/interrupts.md · https://docs.langchain.com/oss/python/deepagents/ag-ui · CopilotKit useInterrupt: https://docs.showcase.copilotkit.ai/langgraph-python/human-in-the-loop/useInterrupt
 - 그래프 시각화 라이브러리 비교(NVL·Cytoscape.js·Sigma.js·ReGraph): https://neo4j.com/blog/developer/neo4j-graph-visualization-tools/ · https://www.getgalaxy.io/blog/top-sigmajs-alternatives-2025
 - Iceberg·Flink 지원표: https://iceberg.apache.org/multi-engine-support/
+- OpenSanctions Pairs 라이선스: https://huggingface.co/datasets/sanctions-er-anon/opensanctions_pairs · https://arxiv.org/abs/2603.11051 · https://www.opensanctions.org/docs/opensource/pairs/
+- Iceberg 다중 엔진 지원표(Flink 2.1): https://iceberg.apache.org/multi-engine-support/ · https://iceberg.apache.org/releases/
+- vllm-metal: https://vllm.ai/blog/2026-09-22-vllm-metal-v0-28-0 · https://docs.vllm.ai/projects/vllm-metal · https://www.docker.com/blog/docker-model-runner-vllm-metal-macos/
+- llama.cpp Apple Silicon 튜닝·Qwen3.5-9B 수치: https://medium.com/@michael.hannecke/tuning-llama-server-on-apple-silicon-9b3e778ab100 · https://llmcheck.net/models/qwen-35-9b-on-m3-ultra/ · https://huggingface.co/Qwen/Qwen3.5-9B/discussions/56
+- PyTorch MPS: https://docs.pytorch.org/docs/main/notes/mps.html · https://developer.apple.com/metal/pytorch
