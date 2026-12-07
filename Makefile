@@ -1,21 +1,25 @@
-# 자주 치는 명령을 짧게. 민규가 VS Code 터미널(WSL2)에서 친다.
+# 자주 치는 명령을 짧게. 민규가 VS Code 터미널(macOS)에서 친다. Claude도 verify를 돌린다.
 # 프로필: stream / query / graph / llm / console  (docs/tech-stack.md 2절)
 
 COMPOSE := docker compose -f infra/docker-compose.yml
+ALL := --profile stream --profile query --profile graph --profile console
 
-.PHONY: help check up down ps logs mem
+.PHONY: help check up down nuke ps logs mem lint test verify
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
 
-check: ## 로컬 준비물 확인 (docker, uv, python, nvidia)
+check: ## 로컬 준비물 확인 (docker, uv, python, node, GPU)
 	@bash scripts/check_env.sh
 
 up: ## 프로필 켜기. 예: make up P=stream
 	$(COMPOSE) --profile $(P) up -d
 
 down: ## 전부 끄기 (볼륨은 유지)
-	$(COMPOSE) --profile stream --profile query --profile graph --profile llm --profile console down
+	$(COMPOSE) $(ALL) down
+
+nuke: ## 전부 끄고 볼륨까지 삭제 (데이터 사라짐, 확인 문구 있음)
+	@read -p "볼륨까지 지웁니다. 계속하려면 yes: " a && [ "$$a" = "yes" ] && $(COMPOSE) $(ALL) down -v
 
 ps: ## 켜진 서비스
 	$(COMPOSE) ps
@@ -25,3 +29,14 @@ logs: ## 로그 따라가기. 예: make logs S=flink-jobmanager
 
 mem: ## 컨테이너별 메모리 (PoC P3 실측용)
 	docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}"
+
+lint: ## ruff 검사·포맷 확인
+	uv run ruff check src scripts tests
+	uv run ruff format --check src scripts tests
+
+test: ## 단위 테스트 (외부 서비스 필요한 것은 제외)
+	uv run pytest -q -m "not integration"
+
+verify: lint test ## 커밋 전 전체 검증 (lint + test + compose 문법)
+	@if [ -f infra/docker-compose.yml ]; then $(COMPOSE) $(ALL) config -q && echo "compose OK"; fi
+	@echo "verify OK"

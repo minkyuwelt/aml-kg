@@ -30,3 +30,10 @@ packages = ["src/aml_kg"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: 외부 서비스(Kafka, Neo4j 등)가 떠 있어야 하는 테스트"]

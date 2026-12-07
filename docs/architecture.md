@@ -1,0 +1,175 @@
+# 데이터 아키텍처
+
+이 문서는 **현재 구현 기준**으로 데이터가 어디서 들어와 어디를 거쳐 무엇이 되는지를 적는다. 계획과 비교는 `docs/tech-stack.md`. 처음 나오는 기술에는 한 줄 설명을 붙였다.
+
+## 1. 한눈에 보기
+
+```mermaid
+flowchart LR
+  CSV[(IBM AML CSV<br/>거래 500만 건)]
+  KYC[(합성 KYC<br/>고객·법인)]
+  OS[(OpenSanctions<br/>제재 명단 + Pairs)]
+
+  subgraph 유입
+    RP[재생기<br/>Python]
+  end
+  subgraph 벨트
+    K[(Kafka<br/>tx.raw / acct.features)]
+  end
+  subgraph 창고["창고 (레이크하우스)"]
+    FL[Flink SQL<br/>원본 보관 · 시간 창]
+    IC[(Iceberg 테이블<br/>SeaweedFS + Lakekeeper)]
+    TR[Trino<br/>SQL 조회]
+  end
+  subgraph 관계도
+    LD[그래프 적재기<br/>SHACL 검사]
+    NE[(Neo4j + GDS)]
+  end
+  subgraph 판단
+    SP[Splink → LLM<br/>제재 매칭]
+    MD[XGBoost / GNN<br/>점수]
+    TR3[구간 분류<br/>코드]
+  end
+  subgraph 조사
+    AG[LangGraph 에이전트<br/>근거 꾸러미 → STR 초안]
+    LL[llama-server<br/>Qwen3.5-9B, Metal]
+    UI[조사관 콘솔<br/>Next.js]
+    MCP[MCP 서버]
+  end
+
+  CSV --> RP --> K
+  K --> FL --> IC --> TR
+  FL -->|acct.features| K
+  K --> LD --> NE
+  KYC --> LD
+  OS --> SP --> NE
+  NE --> MD
+  TR --> MD
+  K -->|acct.features| MD
+  MD --> TR3 --> UI
+  UI --> AG
+  AG <--> LL
+  AG --> NE
+  AG --> TR
+  AG --> MCP
+```
+
+## 2. 들어오는 데이터
+
+| 데이터 | 출처·라이선스 | 모양 | 역할 |
+|---|---|---|---|
+| IBM AML HI-Small | Kaggle, CDLA-Sharing-1.0 | 거래 약 500만 건, 계좌 약 52만 개, 세탁 라벨 0.10%, 패턴 파일 | 유일한 거래 원천. 합성이며 정답 라벨 있음 |
+| 합성 KYC | 우리가 생성 | 계좌 → 고객(개인/법인), 법인 → 대표자, 이름·생년·국적 | IBM 데이터에 없는 "사람" 정보. 일부 이름은 제재 명단 변형을 심음 |
+| OpenSanctions | CC BY-NC 4.0 | 제재 대상 인물·단체 | 매칭 대상 명단 |
+| OpenSanctions Pairs | CC BY-NC 4.0 | "두 기록이 같은 실체인가" 사람 정답 쌍 | 매칭 정확도의 1차 정답지 |
+| FIBO 일부 | MIT | 금융 용어 정의(온톨로지) | 그래프 스키마와 SHACL 규칙의 용어 출처 |
+
+## 3. 데이터가 머무는 곳 세 군데
+
+같은 거래가 세 곳에 서로 다른 모양으로 있다. 각각의 역할이 다르다.
+
+| | Kafka | Iceberg | Neo4j |
+|---|---|---|---|
+| 역할 | 통로(컨베이어 벨트) | 원본 창고 | 관계 복사본 |
+| 모양 | 메시지 줄(토픽) | 열 지향 표(Parquet) | 점과 선 |
+| 보관 | 7일 뒤 삭제 | 영구, 스냅샷으로 시점 복원 | 언제든 지우고 Iceberg에서 재생성 |
+| 잘하는 것 | 여러 소비자에게 순서대로 전달 | 대용량 SQL, 시점 되돌리기 | 경로·순환·이웃 탐색 |
+| 읽는 쪽 | Flink, 그래프 적재기 | Trino, PyIceberg | 에이전트, GDS, 콘솔 |
+
+## 4. 단계별 흐름
+
+거래 하나(예: `tx_id=10482`, 12/3 14:02, A→B, 9,800 USD)를 따라간다.
+
+| # | 단계 | 기술 | 들어오는 것 | 나가는 것 |
+|---|---|---|---|---|
+| 1 | 재생 | Python (`aml_kg.replay`) | CSV 한 줄 | Kafka `tx.raw` 메시지, 키=보낸 계좌 |
+| 2 | 원본 보관 | Flink SQL → Iceberg | `tx.raw` | `transactions` 테이블 새 스냅샷 |
+| 3 | 시간 창 특징 | Flink SQL | `tx.raw` | `acct.features` 메시지 (계좌별 창 집계) |
+| 4 | 그래프 적재 | Python + pySHACL → Neo4j | `tx.raw`, 합성 KYC | 노드·관계 MERGE, 검사 실패는 오류 테이블 |
+| 5 | 그래프 분석 | Neo4j GDS | 그래프 전체 | 계좌 속성: 커뮤니티 ID, 중심성 |
+| 6 | 제재 매칭 | Splink → 경계 구간만 LLM | 고객 이름·속성, OpenSanctions | `(:Customer)-[:MAY_MATCH]->(:SanctionedEntity)` 확률·이유 |
+| 7 | 점수 | Trino로 표 결합 → XGBoost / PyG GNN, MLflow 기록 | 3·5·6의 특징 + 라벨(학습 시) | 경보 점수 |
+| 8 | 구간 분류 | Python 상수 경계 | 점수 | 🟢/🟡/🔴 + 근거 ID 목록 |
+| 9 | 조사 | LangGraph + llama-server | 조사관 클릭 | 근거 꾸러미, STR 초안(문장마다 `[id]`), 승인 대기 |
+| 10 | 화면·공개 | Next.js + AG-UI, MCP | 8·9의 결과 | 경보 큐, 그래프, 승인 버튼; 외부 AI용 도구 |
+
+## 5. 계약 (서로 다른 부품이 주고받는 형식)
+
+### 5.1 Kafka 메시지
+
+`tx.raw` (키: `from_account`)
+```json
+{"tx_id": "10482", "ts": "2026-12-03T14:02:00Z", "from_bank": "011", "from_account": "A",
+ "to_bank": "022", "to_account": "B", "amount": 9800.0, "currency": "USD", "channel": "ACH"}
+```
+
+`acct.features` (키: `account`) — Flink가 거래마다 갱신해 내보냄
+```json
+{"account": "A", "window_end": "2026-12-03T14:02:00Z",
+ "cnt_24h": 7, "sum_24h": 41200.0, "cnt_under_threshold_24h": 3, "rapid_out_ratio_2h": 0.98}
+```
+
+### 5.2 Iceberg 테이블 (카탈로그 `lakekeeper`, 네임스페이스 `aml`)
+
+| 테이블 | 키 | 파티션 | 내용 |
+|---|---|---|---|
+| `transactions` | `tx_id` | `days(ts)` | 원본 거래 전체 열 + 라벨 열(`is_laundering`, 학습·평가만 읽음) |
+| `kyc_customers` | `customer_id` | — | 합성 고객·법인·대표자 |
+| `alerts` | `alert_id` | `days(created_at)` | 점수, 구간, 근거 ID 목록, 사용한 스냅샷 ID |
+| `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
+
+### 5.3 그래프 스키마 (Neo4j)
+
+노드: `Account{id, bank}` · `Customer{id, name, dob, nationality, kind: person/org}` · `Person`(대표자) · `Bank{code}` · `SanctionedEntity{os_id, name, ...}`
+관계: `(:Account)-[:SENT{tx_id, ts, amount, currency}]->(:Account)` · `(:Customer)-[:OWNS]->(:Account)` · `(:Person)-[:REPRESENTS]->(:Customer)` · `(:Account)-[:AT]->(:Bank)` · `(:Customer)-[:MAY_MATCH{p, reasons}]->(:SanctionedEntity)`
+계산 속성(GDS·모델이 씀): `Account.community`, `Account.pagerank`, `Account.score`, `Account.tier`
+
+정식 정의는 1주차 온톨로지(`src/aml_kg/graph/ontology/*.ttl`)와 SHACL 규칙에서 한다. 여기 표는 요약이다.
+
+### 5.4 근거 꾸러미 (에이전트 입력)
+
+```json
+{"alert_id": "AL-0001", "account": "A", "snapshot_id": 2,
+ "facts": [
+   {"id": "tx:10482", "type": "transaction", "text": "12/3 14:02 A→B 9,800 USD"},
+   {"id": "path:1", "type": "cycle", "text": "A→B→C→A, 3단계, 72시간", "tx_ids": ["10482","10511","10530"]},
+   {"id": "match:7", "type": "sanction_match", "text": "p=0.91, 성·생년 일치, 국적 불일치"},
+   {"id": "feat:A:24h", "type": "window", "text": "24시간 내 기준 금액 바로 아래 송금 3회"}
+ ]}
+```
+STR 초안의 모든 문장은 이 `id` 중 하나 이상을 `[id]`로 인용해야 하고, 자동 검사가 이를 확인한다.
+
+## 6. 실행 위치
+
+| 어디 | 무엇 |
+|---|---|
+| Docker (`stream`) | Kafka, Flink JobManager·TaskManager, Lakekeeper(+Postgres), SeaweedFS |
+| Docker (`query`) | Trino |
+| Docker (`graph`) | Neo4j + GDS |
+| Docker (`console`) | Next.js, LangGraph 서버 |
+| 맥 네이티브 | llama-server(Metal), 파이썬 스크립트(재생기·적재기·학습), MLflow UI |
+
+메모리 예산과 실측은 `docs/tech-stack.md` 2절과 `docs/runs/`.
+
+## 7. 코드와 단계의 대응
+
+```
+src/aml_kg/
+  replay/    1  CSV → Kafka
+  lake/      2  Flink SQL 파일, Iceberg·Trino 접근
+  graph/     4·5 온톨로지(ttl), SHACL, 적재기, GDS 호출
+  match/     6  Splink 설정, LLM 판정
+  detect/    7·8 특징 결합, 모델, 구간 경계
+  agent/     9  LangGraph 그래프, 근거 꾸러미, 인용 검사
+  mcp/       10 MCP 서버
+  eval/      평가 세트 분할, 지표
+infra/       Docker 프로필, Flink SQL
+console/     10 Next.js
+```
+
+## 8. 현재 상태
+
+| 단계 | 상태 |
+|---|---|
+| 1 재생 | Kafka 송수신 점검만 (`scripts/kafka_smoke.py`, 브랜치 `claude/poc-p1-kafka`) |
+| 2~10 | 미구현 |
