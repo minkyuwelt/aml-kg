@@ -4,7 +4,7 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 ALL := --profile stream --profile query --profile graph --profile console
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -46,3 +46,9 @@ kafka-topics: ## Kafka 토픽 목록
 
 kafka-smoke: ## Kafka 송수신 점검 (메시지 1건 보내고 읽기)
 	uv run python scripts/kafka_smoke.py
+
+flink-job: ## Flink SQL 잡 제출. 예: make flink-job J=01_print_tx
+	docker exec aml-flink-jobmanager bin/sql-client.sh -f /jobs/$(J).sql
+
+flink-jobs: ## 돌고 있는 Flink 잡 목록
+	docker exec aml-flink-jobmanager bin/flink list

@@ -54,5 +54,72 @@ services:
       - ./kafka:/init:ro
     mem_limit: 256m
 
+  # ── stream: Flink ──────────────────────────────────────────────────
+  # 커넥터 jar(Kafka, Iceberg)를 공용 볼륨에 한 번 내려받는다. 이미 있으면 건너뛴다.
+  flink-init:
+    image: flink:2.1.0-scala_2.12-java17
+    profiles: [stream]
+    container_name: aml-flink-init
+    entrypoint: ["/bin/bash", "/init/download_jars.sh"]
+    volumes:
+      - ./flink:/init:ro
+      - flink-jars:/jars
+    mem_limit: 256m
+
+  # 반장: 잡 접수·배분, 웹 UI(8081). 잡은 sql-client로 이 컨테이너에서 제출한다.
+  flink-jobmanager:
+    image: flink:2.1.0-scala_2.12-java17
+    profiles: [stream]
+    container_name: aml-flink-jobmanager
+    hostname: flink-jobmanager
+    depends_on:
+      flink-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/init/start.sh", "jobmanager"]
+    ports:
+      - "8081:8081"          # 맥에서 http://localhost:8081
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        jobmanager.memory.process.size: 1024m
+    volumes:
+      - ./flink:/init:ro
+      - ./flink/jobs:/jobs:ro
+      - flink-jars:/jars:ro
+    mem_limit: 1280m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8081/overview >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # 작업자: 실제 처리. 슬롯 4 = tx.raw 파티션 4.
+  flink-taskmanager:
+    image: flink:2.1.0-scala_2.12-java17
+    profiles: [stream]
+    container_name: aml-flink-taskmanager
+    depends_on:
+      flink-jobmanager:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/init/start.sh", "taskmanager"]
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        taskmanager.memory.process.size: 1536m
+    volumes:
+      - ./flink:/init:ro
+      - flink-jars:/jars:ro
+    mem_limit: 2g
+    healthcheck:
+      # 반장에 등록됐는지 확인
+      test: ["CMD-SHELL", "curl -fs http://flink-jobmanager:8081/taskmanagers | grep -q '\"id\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
 volumes:
   kafka-data:
+  flink-jars:
