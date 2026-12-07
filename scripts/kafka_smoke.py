@@ -1,6 +1,7 @@
 """Kafka 연결 점검: tx.raw에 메시지 1건 보내고 다시 읽는다.
 실행: uv run python scripts/kafka_smoke.py  (맥에서, kafka 프로필이 떠 있을 때)
 """
+
 import json
 import sys
 import time
@@ -14,7 +15,14 @@ TOPIC = "tx.raw"
 
 def main() -> int:
     tx_id = str(uuid.uuid4())[:8]
-    msg = {"tx_id": tx_id, "ts": "2026-12-03T14:02:00", "from": "A", "to": "B", "amount": 9800.0, "currency": "USD"}
+    msg = {
+        "tx_id": tx_id,
+        "ts": "2026-12-03T14:02:00",
+        "from": "A",
+        "to": "B",
+        "amount": 9800.0,
+        "currency": "USD",
+    }
 
     producer = KafkaProducer(
         bootstrap_servers=BOOTSTRAP,
@@ -37,7 +45,9 @@ def main() -> int:
     t0 = time.time()
     for rec in consumer:
         if rec.value.get("tx_id") == tx_id:
-            print(f"recv   tx_id={tx_id} partition={rec.partition} offset={rec.offset} ({time.time()-t0:.1f}s)")
+            elapsed = time.time() - t0
+            print(f"recv   tx_id={tx_id} partition={rec.partition} offset={rec.offset}")
+            print(f"       took {elapsed:.1f}s")
             print("OK")
             return 0
     print("FAIL: 보낸 메시지를 10초 안에 못 읽음")
