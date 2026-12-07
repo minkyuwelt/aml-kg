@@ -1,0 +1,23 @@
+{
+  "warehouse-name": "warehouse",
+  "project-id": "00000000-0000-0000-0000-000000000000",
+  "storage-profile": {
+    "type": "s3",
+    "bucket": "warehouse",
+    "key-prefix": "iceberg",
+    "endpoint": "http://seaweedfs:8333",
+    "region": "local-01",
+    "flavor": "s3-compat",
+    "path-style-access": true,
+    "sts-enabled": true,
+    "sts-role-arn": "arn:aws:iam::000000000000:role/LakekeeperVendedRole",
+    "remote-signing-enabled": false
+  },
+  "storage-credential": {
+    "type": "s3",
+    "credential-type": "access-key",
+    "access-key-id": "aml-access",
+    "secret-access-key": "aml-secret-local-only"
+  },
+  "delete-profile": { "type": "hard" }
+}
