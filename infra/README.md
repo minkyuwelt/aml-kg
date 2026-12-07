@@ -10,4 +10,14 @@
 | llm | llama-server | PoC P2 |
 | console | next.js, langgraph | 2주차 |
 
-PoC P1에서 첫 버전을 만든다.
+## stream 프로필 진행
+
+| 서비스 | 상태 | 비고 |
+|---|---|---|
+| kafka | ✅ | `apache/kafka:4.3.0`, KRaft 단일 노드. 안쪽 `kafka:9092`, 맥에서 `localhost:9094`. 토픽 `tx.raw`, `acct.features` (파티션 4, 7일 보관) |
+| kafka-init | ✅ | `kafka/create_topics.sh`로 토픽 생성 뒤 종료 |
+| flink | ⏳ | 다음 |
+| lakekeeper, seaweedfs | ⏳ | |
+
+점검: `make up P=stream` → `make kafka-topics` → `make kafka-smoke` (`OK`가 나와야 한다).
+

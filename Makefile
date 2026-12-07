@@ -4,7 +4,7 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 ALL := --profile stream --profile query --profile graph --profile console
 
-.PHONY: help check up down nuke ps logs mem lint test verify
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -40,3 +40,9 @@ test: ## 단위 테스트 (외부 서비스 필요한 것은 제외)
 verify: lint test ## 커밋 전 전체 검증 (lint + test + compose 문법)
 	@if [ -f infra/docker-compose.yml ]; then $(COMPOSE) $(ALL) config -q && echo "compose OK"; fi
 	@echo "verify OK"
+
+kafka-topics: ## Kafka 토픽 목록
+	docker exec aml-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
+
+kafka-smoke: ## Kafka 송수신 점검 (메시지 1건 보내고 읽기)
+	uv run python scripts/kafka_smoke.py
