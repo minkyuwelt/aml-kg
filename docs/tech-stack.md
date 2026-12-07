@@ -11,7 +11,7 @@ v1(초안)과 달라진 결정은 ✱ 표시. 바뀐 이유는 모두 2026년 �
 |---|---|---|
 | 기간 | **4주** (2026-12-08 ~ 2027-01-04), 첫 2일은 PoC | 새 기술이 8개 이상 |
 | 인원 | 1인, Claude Code와 짝 작업 | 사용자 |
-| 장비 | WSL2 노트북 1대, RTX 4070 노트북 GPU(8GB), RAM 32GB 안팎 | 이전 프로젝트 설정 |
+| 장비 | ✱ MacBook Pro M6, 통합 메모리 32GB (ADR 0003에서 WSL2 노트북→맥으로 변경) | 사용자 확인 |
 | 비용 | 0에 가깝게. 외부 LLM은 합성 데이터 채점 보조에만 | 사용자 |
 | 목적 | 학습 + 포트폴리오. 실제 운영 없음 | 사용자 |
 | 학습 조건 | 기존 기술(Airflow, PostgreSQL, DuckDB, Dagster, ChromaDB, Ollama, FastAPI, React, Streamlit)은 **핵심 학습 대상에서 뺀다**. 부수 자리에서 재사용은 허용 | 사용자 |
@@ -44,7 +44,7 @@ v1(초안)과 달라진 결정은 ✱ 표시. 바뀐 이유는 모두 2026년 �
 | N4 | 재현성: 멱등 적재. 그래프는 원본에서 다시 만들 수 있는 파생물 | 원본 저장소 분리 |
 | N5 | 고객 데이터는 외부 LLM에 보내지 않는다(망분리 가정) | 로컬 LLM 서빙 |
 | C1 | 1인, 4주 | 도구 수 최소화, 컷 라인 |
-| C2 | **노트북 한 대, GPU 8GB.** WSL 메모리 장애 경험 | 프로필 분리, 8GB에 실제로 뜨는 서빙 엔진 |
+| C2 | **노트북 한 대.** ✱ 맥 M6 32GB 통합 메모리. Docker는 GPU를 못 쓴다 | 프로필 분리, llama-server는 Docker 밖(Metal), Docker 16GB 안팎 |
 | C3 | 학습 목표: 공고 요구 기술 중 안 써 본 것 | 기존 도구로 끝나는 자리에도 새 기술 선택 가능. 단 이유를 숨기지 않음 |
 | C4 | 비용 ≈ 0 | 오픈소스, 로컬 |
 | C5 | 라이선스: IBM CDLA-Sharing, OpenSanctions 비상업 무료, OpenSanctions Pairs 라이선스는 **확인 필요** | 개인 학습은 문제없음 |
@@ -104,7 +104,7 @@ OpenSanctions ─→ Splink ─(경계 쌍만)→ 로컬 LLM 판정 ─→ :MATC
 | `stream` | Kafka, Flink JM+TM, Lakekeeper(+Postgres), SeaweedFS | 6~8GB |
 | `query` | Trino | +3~4GB |
 | `graph` | Neo4j (heap 2G + page cache 2G) | 4~5GB |
-| `llm` | llama-server (GPU 6.6GB + RAM 1GB 안팎) | 1~2GB |
+| (Docker 밖) | llama-server, Metal (모델 6.6GB + KV 캐시) | 8GB 안팎, 호스트 메모리 |
 
 GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 
@@ -337,7 +337,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 |---|---|
 | P1 Flink SQL → Iceberg(Lakekeeper+SeaweedFS) → Trino | 1만 건 재생, `count(*)` 일치, 재실행 중복 없음 |
 | P2 ✱ llama-server + Qwen3.5-9B GGUF, JSON 도구 호출 | 5/5 성공, 응답 10초 이내 |
-| P3 메모리 실측 | 프로필별 RAM, `.wslconfig` 확정. `stream` 10GB 초과면 RisingWave 시도 |
+| P3 메모리 실측 | 프로필별 RAM, Docker 할당량 확정. `stream` 10GB 초과면 RisingWave 시도 |
 
 ### 1주차 데이터·스트림·온톨로지
 - IBM HI-Small EDA, 시간 분할 경계 확정 · ✱ OpenSanctions Pairs 내려받기·라이선스 확인·표본 추출

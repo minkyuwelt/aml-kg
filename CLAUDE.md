@@ -3,7 +3,7 @@
 ## 대화·설명
 - 한국어. 쉬운 설명을 선호한다.
 - **새 기술을 처음 쓰는 단계마다 코드 전에 설명한다.** 그 기술이 무엇이고 이 프로젝트에서 왜·어떻게 쓰이는지, 비유를 섞어 짧게. 한 번에 전부 나열하지 않고 쓰는 시점에 하나씩.
-- 명령은 사용자가 VS Code 터미널(WSL2)에서 직접 친다. 실행할 명령은 `bash` 코드 블록으로 하나씩 준다. 결과를 받아 다음 단계로 간다.
+- 명령은 사용자가 VS Code 터미널(macOS, zsh)에서 직접 친다. 실행할 명령은 `bash` 코드 블록으로 하나씩 준다. 결과를 받아 다음 단계로 간다.
 
 ## 코드·저장소
 - 결정은 `docs/decisions/NNNN-제목.md` (ADR)에 남긴다. 바꾼 결정도 지우지 않고 새 번호로 덧붙인다.
@@ -14,7 +14,9 @@
 - `data/`, 모델 가중치, `.env`는 커밋하지 않는다.
 
 ## 노트북 제약
-- WSL2, RAM 32GB 안팎, RTX 4070 노트북 8GB. Docker Compose 프로필(`stream` / `query` / `graph` / `llm` / `console`)로 필요한 것만 켠다.
+- MacBook Pro M6, 통합 메모리 32GB. Docker Compose 프로필(`stream` / `query` / `graph` / `console`)로 필요한 것만 켠다.
+- `llm`(llama-server)은 Docker 밖에서 맥에 직접 실행한다. Docker는 Metal GPU를 쓸 수 없다. GNN 학습은 PyTorch MPS 백엔드를 쓰고, 안 되는 연산은 CPU로 떨어진다.
+- Docker VM과 맥 호스트가 32GB를 나눠 쓴다. Docker 할당은 16GB 안팎, 나머지는 LLM·GNN·브라우저 몫.
 - GNN 학습·임베딩과 `stream` 프로필 전체를 동시에 띄우지 않는다. 서비스마다 `mem_limit`를 적는다.
 
 ## 안전 규칙 (제품 원칙)

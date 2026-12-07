@@ -14,7 +14,7 @@
 | 역할 | 어디서 | 무엇을 |
 |---|---|---|
 | Claude Code (클라우드 세션) | GitHub 저장소에 push | 코드·문서 작성, 브랜치·PR |
-| 민규 (VS Code 터미널, WSL2 노트북) | `git pull` 뒤 로컬 실행 | Docker Compose, GPU 작업, 실측, 결과 보고 |
+| 민규 (VS Code 터미널, MacBook Pro M6 32GB) | `git pull` 뒤 로컬 실행 | Docker Compose, llama-server(Metal), 실측, 결과 보고 |
 
 흐름: Claude가 브랜치에 push → 민규가 `git pull` → VS Code 터미널에서 `make ...` 실행 → 결과(로그·숫자)를 대화에 붙임 → 다음 단계.
 
@@ -29,12 +29,13 @@ scripts/         일회성 스크립트 (데이터 내려받기, 평가 실행)
 data/            원본·중간 데이터 (git에 올리지 않음)
 ```
 
-## 로컬 준비물 (노트북)
+## 로컬 준비물 (MacBook Pro, Apple Silicon)
 
-- WSL2 + Docker Desktop (WSL 연동), `.wslconfig` 메모리 20GB 이상
+- Homebrew + git
+- Docker Desktop(또는 OrbStack), Docker에 메모리 16GB 이상 할당
 - Python 3.12 + [uv](https://docs.astral.sh/uv/) (파이썬 패키지·가상환경 관리 도구. `pip`+`venv`를 하나로 합친 빠른 버전)
 - Node.js 22 LTS (콘솔용, 2주차부터)
-- NVIDIA 드라이버 + WSL CUDA (llama-server용)
+- llama.cpp (`brew install llama.cpp`). 맥의 Docker는 GPU(Metal)를 못 쓰므로 llama-server만 Docker 밖에서 직접 띄운다.
 
 ```bash
 # 저장소 받기
