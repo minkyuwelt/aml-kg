@@ -10,7 +10,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from aml_kg.eval import lake
+from aml_kg import lake
 from aml_kg.eval.split import EVAL_START, MAIN_BUDGET, split
 
 app = typer.Typer(add_completion=False)

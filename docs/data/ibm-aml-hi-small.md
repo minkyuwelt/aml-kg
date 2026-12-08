@@ -63,6 +63,7 @@ Portugal Bank #4507,331579,80B779D80,80062E240,Sole Proprietorship #50438
 Canada Bank #27,210,809D86900,800C998A0,Corporation #33520
 ```
 
+**은행 코드 규칙**: 거래 파일의 은행 코드는 Bank ID 앞에 0이 **1개 또는 2개**(은행 29,924곳 / 604곳) 붙은 꼴이라 accounts만 보고 재현할 수 없다. 기준은 accounts의 Bank ID(앞 0 없음)이고, 거래 쪽이 앞 0을 떼서 맞춘다(`cast(from_bank as bigint)`). 이렇게 비교하면 거래의 (은행, 계좌) 515,088개가 **전부** accounts에 있고(accounts 518,581행 중 3,493개는 거래 없음), 주체는 166,207개(계좌 수 중위 1, 평균 3.1, 최대 7,820)다(`docs/runs/2026-12-08-accounts-join-mac.md`). `make kyc`가 이 규칙으로 `aml.accounts`를 적재한다.
 `Entity Name`은 `<유형> #<번호>` 꼴이라 유형을 뽑을 수 있다. 이 파일이 있어 계좌 → 고객 구조를 합성으로 꾸밀 필요가 없다. 다만 **이름·생년·국적은 여전히 없다.** 제재 매칭용 합성 KYC는 이 `Entity ID`에 이름 등 속성을 덧붙이는 형태로 바뀐다(architecture 2절).
 
 | Entity 유형 | 계좌 수 | 해석 |
