@@ -39,7 +39,7 @@ class Split:
 
 
 def split(labels: pa.Table, patterns: pa.Table, tx_ts: pa.Table) -> Split:
-    """labels(tx_id, is_laundering, pattern_id) · patterns(pattern_id, pattern_type) · tx_ts(tx_id, ts)"""
+    """labels: tx_id, is_laundering, pattern_id · patterns: pattern_id, pattern_type · tx_ts: tx_id, ts"""
     rows = labels.join(tx_ts, "tx_id")
     is_eval = pc.greater_equal(rows["ts"], pa.scalar(EVAL_START, pa.timestamp("us")))
     rows = rows.append_column("is_eval", is_eval)
