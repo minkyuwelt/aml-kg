@@ -10,6 +10,8 @@ class Settings(BaseSettings):
 
     kafka_bootstrap: str = "localhost:9094"  # 맥에서 직접 실행 기준. 컨테이너 안이면 kafka:9092
     tx_topic: str = "tx.raw"
+    lakekeeper_uri: str = "http://localhost:8181/catalog"  # 컨테이너 안이면 lakekeeper:8181
+    warehouse: str = "warehouse"
 
 
 settings = Settings()

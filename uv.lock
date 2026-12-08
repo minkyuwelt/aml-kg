@@ -90,6 +90,7 @@ dependencies = [
     { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "pyiceberg" },
     { name = "rich" },
     { name = "typer" },
 ]
@@ -111,7 +112,6 @@ graph = [
     { name = "rdflib" },
 ]
 lake = [
-    { name = "pyiceberg" },
     { name = "trino" },
 ]
 match = [
@@ -137,7 +137,7 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=17" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.6" },
-    { name = "pyiceberg", marker = "extra == 'lake'", specifier = ">=0.9" },
+    { name = "pyiceberg", specifier = ">=0.9" },
     { name = "pyshacl", marker = "extra == 'graph'", specifier = ">=0.30" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "rapidfuzz", marker = "extra == 'match'", specifier = ">=3.10" },
