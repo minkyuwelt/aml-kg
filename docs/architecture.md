@@ -131,12 +131,12 @@ flowchart LR
 
 ### 5.3 그래프 스키마 (Neo4j)
 
-노드: `Account{id, bank, owner_kind}` · `Customer{id, name, dob, nationality, kind: individual/corporation/partnership/sole_proprietorship}` · `SystemEntity{id, kind: country/direct}`(ADR 0008) · `Person`(대표자) · `Bank{code}` · `SanctionedEntity{os_id, name, ...}`
-관계: `(:Account)-[:SENT{tx_id, ts, amount_paid, currency_paid, channel}]->(:Account)` · `(:Customer)-[:OWNS]->(:Account)` · `(:Person)-[:REPRESENTS]->(:Customer)` · `(:Account)-[:AT]->(:Bank)` · `(:Customer)-[:MAY_MATCH{p, reasons}]->(:SanctionedEntity)`
+노드: `Account{id, bank, number, owner_kind}`(`id` = `bank:number`. 계좌 번호는 은행을 넘어 유일하지 않다, `docs/runs/2026-12-08-account-key-mac.md`) · `Customer{id, name, dob, nationality, kind: individual/corporation/partnership/sole_proprietorship}` · `SystemEntity{id, kind: country/direct}`(ADR 0008) · `Person`(대표자) · `Bank{code}` · `SanctionedEntity{os_id, name, ...}`
+관계: `(:Account)-[:SENT{tx_id, ts, amount_paid, currency_paid, amount_received, currency_received, channel}]->(:Account)` · `(:Customer)-[:OWNS]->(:Account)` · `(:Person)-[:REPRESENTS]->(:Customer)` · `(:Account)-[:AT]->(:Bank)` · `(:Customer)-[:MAY_MATCH{p, reasons}]->(:SanctionedEntity)`
 `SystemEntity`는 `OWNS`를 갖지 않는다. GDS는 `owner_kind = system` 계좌를 뺀 투영에서 돈다.
 계산 속성(GDS·모델이 씀): `Account.community`, `Account.pagerank`, `Account.score`, `Account.tier`
 
-정식 정의는 1주차 온톨로지(`src/aml_kg/graph/ontology/*.ttl`)와 SHACL 규칙에서 한다. 여기 표는 요약이다.
+정식 정의는 `src/aml_kg/graph/ontology/aml-core.ttl`(클래스 8, 관계 6, 한국어 정의문 전부)과 `shapes.ttl`(SHACL 규칙 11개, 적재 관문)이다. 여기 표는 요약이고 테스트가 둘의 일치를 확인한다. RDF에서는 `SENT`가 `Transaction` 노드이고 적재기가 관계로 접는다. 허용값(kind, channel, tier)은 SKOS 개념으로 두어 정의문이 조사 에이전트의 용어집이 된다. 규칙 11(`sh:closed`)이 라벨 등 계약 밖 열의 유입을 막는다.
 
 ### 5.4 근거 꾸러미 (에이전트 입력)
 

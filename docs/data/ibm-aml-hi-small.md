@@ -33,7 +33,7 @@ Timestamp,From Bank,Account,To Bank,Account,Amount Received,Receiving Currency,A
 |---|---|
 | Timestamp | `2022/09/01 00:20`. 분 단위, 초 없음. 2022-09-01 ~ 09-18. 09-10까지가 99.98%, 09-11부터는 하루 400건 이하 꼬리(합 1,108건, `2026-12-08-partition-days-cloud.md`) |
 | From Bank / To Bank | `010`, `03208`처럼 앞에 0이 붙은 코드. **문자열로 유지**(숫자로 바꾸면 `010`과 `10`이 합쳐진다) |
-| Account (2번) | 열 이름이 겹친다. 읽을 때 `from_account`, `to_account`로 바꾼다 |
+| Account (2번) | 열 이름이 겹친다. 읽을 때 `from_account`, `to_account`로 바꾼다. **은행을 넘어 유일하지 않다**: 번호 4개가 은행 두 곳에 나타남(양쪽 모두, 각 11건). 그래프 키는 `은행:번호`(`docs/runs/2026-12-08-account-key-mac.md`) |
 | Amount Received / Receiving Currency | 받는 쪽 금액·통화 |
 | Amount Paid / Payment Currency | 보내는 쪽. 환전 거래면 받는 쪽과 다르다 |
 | Payment Format | 7가지(아래) |
