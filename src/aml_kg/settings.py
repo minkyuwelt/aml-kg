@@ -1,0 +1,15 @@
+"""환경에 따라 정해지는 설정값. 환경변수 또는 프로젝트 루트 `.env`에서 읽는다(.env.example 참고).
+매번 바뀌는 값(--limit 등)은 여기가 아니라 각 CLI의 옵션이다.
+"""
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env")
+
+    kafka_bootstrap: str = "localhost:9094"  # 맥에서 직접 실행 기준. 컨테이너 안이면 kafka:9092
+    tx_topic: str = "tx.raw"
+
+
+settings = Settings()
