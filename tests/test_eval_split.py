@@ -40,7 +40,7 @@ def tables():
 
 def test_boundary_and_counts() -> None:
     s = split(*tables())
-    assert EVAL_START == datetime(2022, 9, 8)
+    assert datetime(2022, 9, 8) == EVAL_START
     assert (s.train_tx, s.eval_tx) == (3, 3)
     assert (s.train_laundering, s.eval_laundering) == (3, 2)
 
