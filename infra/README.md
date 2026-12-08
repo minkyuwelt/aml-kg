@@ -57,7 +57,7 @@
 - Iceberg 커밋은 체크포인트 때만(10초) 일어난다. 그 전에는 Parquet 파일만 생기고 Trino에는 안 보인다.
 - 잡은 Flink를 내리면 사라진다(HA 없음). `make up` 뒤 6번을 다시 한다. 02 잡은 Kafka 그룹 오프셋(`flink-iceberg`, 체크포인트 때 커밋)에서 이어 읽어 중복이 안 생긴다.
 - 체크포인트 실패로 잡이 재시도하면 커밋 안 된 Parquet 파일이 창고에 남을 수 있다(고아 파일). 테이블 건수에는 영향 없고, 정리는 나중에 Trino `remove_orphan_files`.
-- Flink DDL은 숨은 파티션(`days(ts)`)을 못 만든다. 재생기 PR에서 Trino로 건다.
+- Flink DDL은 숨은 파티션(`days(ts)`, Trino 표기 `day(ts)`)을 못 만든다. 테이블이 생긴 뒤 `make partition` 한 번(파티션 설정 + 기존 파일 날짜별 재작성, 508만 건 1~2분). **돌고 있는 잡은 옛 규격으로 계속 쓰므로** 그 뒤 `bin/flink cancel <id>`와 6번(재제출)을 한다. `make partitions`로 날짜별 건수(합 = `make tx-count`)를 확인한다(`docs/runs/2026-12-08-partition-days-cloud.md`).
 - `make tx-count`의 `kafka`는 토픽의 모든 메시지 수, `iceberg`는 계약에 맞는 행 수다. 계약에 안 맞는 메시지(필드 누락·타입 불일치)는 잡을 멈추지 않고 버려지므로 그만큼 차이가 난다.
 - Flink·Trino가 창고에 쓸 때 쓰는 S3 임시 자격증명(STS 토큰)은 **12시간**(`lakekeeper/storage.json`의 `sts-token-validity-seconds`, SeaweedFS 최대) 뒤 만료되고 Flink는 갱신하지 못한다. 잡이 12시간 넘게 돌면 `S3Exception … access key ID … does not exist` 로 재시작을 반복하므로 `bin/flink cancel <id>` 뒤 6번(재제출). 데이터·오프셋은 보존된다(`docs/runs/2026-12-08-replayer-cloud.md`).
 - 스키마를 바꿀 때는 Trino에서 `drop table transactions` 뒤 잡을 다시 제출한다(CREATE IF NOT EXISTS는 기존 테이블을 두기 때문).

@@ -8,7 +8,7 @@ IBM AML HI-Small 실제 파일을 확인했다(`docs/data/ibm-aml-hi-small.md`).
 1. `tx.raw` 메시지는 CSV의 라벨 뺀 10열 + `tx_id` = **11필드**. 이름은 영어 snake_case. 은행 코드는 문자열. 금액은 소수 둘째 자리 정수형(DECIMAL(18,2)).
 2. `tx_id`는 **Trans CSV의 행 번호**(머리글 제외, 1부터). 재생기가 붙인다. 재실행해도 같은 값이라 중복 제거의 키가 된다.
 3. 세탁 라벨과 Patterns 사건은 Kafka·`aml` 네임스페이스·그래프에 **들어가지 않는다**. 별도 적재기가 CSV에서 바로 Iceberg `eval` 네임스페이스(`eval.tx_labels`, `eval.patterns`)에 넣고, 학습·평가 코드만 읽는다.
-4. Iceberg `aml.transactions`는 같은 11열. 파티션 `days(ts)`는 Flink DDL이 못 만들어 Trino에서 건다.
+4. Iceberg `aml.transactions`는 같은 11열. 파티션 `days(ts)`는 Flink DDL이 못 만들어 Trino에서 건다(`make partition`, `infra/trino/partition_transactions.sql`).
 
 ## 이유
 - F1(실시간 유입)·N1(근거): 스트림을 지나는 모든 부품(Flink, 그래프 적재기, 에이전트)이 라벨을 볼 수 없게 **경로 자체를 끊는 것**이 "학습·평가만 읽는다" 규칙(`.claude/rules/safety.md`)을 코드 검토가 아니라 구조로 지키는 방법이다.

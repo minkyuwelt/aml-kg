@@ -229,7 +229,8 @@ services:
       - "8080:8080"          # 맥에서 http://localhost:8080 (웹 UI, 사용자 이름 아무거나)
     volumes:
       - ./trino/lakekeeper.properties:/etc/trino/catalog/lakekeeper.properties:ro
-    mem_limit: 2g            # JVM 힙은 한도의 80% (이미지 기본 MaxRAMPercentage)
+      - ./trino/config.properties:/etc/trino/config.properties:ro
+    mem_limit: 4g            # JVM 힙은 한도의 80%. 쿼리당 한도 2GB는 trino/config.properties
     healthcheck:
       test: ["CMD", "/usr/lib/trino/bin/health-check"]
       interval: 10s

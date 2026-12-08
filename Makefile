@@ -6,7 +6,7 @@ ALL := --profile stream --profile query --profile graph --profile console
 CSV ?= data/raw/ibm-aml/HI-Small_Trans.csv
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -91,6 +91,12 @@ trino: ## Trino SQL 셸 (query 프로필). 종료: quit
 
 trino-sql: ## Trino에 SQL 한 줄. 예: make trino-sql Q="select count(*) from transactions"
 	@docker exec aml-trino trino --catalog lakekeeper --schema aml --output-format TSV --execute "$(Q)"
+
+partition: ## aml.transactions에 day(ts) 파티션 걸고 기존 파일 재작성. 끝나면 Flink 잡 취소·재제출 (infra/README.md)
+	@docker exec -i aml-trino trino --catalog lakekeeper --schema aml --output-format TSV < infra/trino/partition_transactions.sql
+
+partitions: ## aml.transactions 파티션별 건수·파일 수. HI-Small은 날짜 18개(09-01~18), 건수 합 = tx-count 가 정상
+	@docker exec aml-trino trino --catalog lakekeeper --schema aml --output-format TSV --execute 'select partition, record_count, file_count from "transactions$$partitions" order by 1'
 
 tx-count: ## 벨트(tx.raw) 건수와 창고(aml.transactions) 건수 비교. 같아야 정상
 	@echo "kafka    $$(docker exec aml-kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server kafka:9092 --topic tx.raw | awk -F: '{s+=$$3} END{print s}')"
