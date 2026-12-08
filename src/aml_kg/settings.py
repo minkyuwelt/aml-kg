@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     tx_topic: str = "tx.raw"
     lakekeeper_uri: str = "http://localhost:8181/catalog"  # 컨테이너 안이면 lakekeeper:8181
     warehouse: str = "warehouse"
+    llm_base_url: str = "http://localhost:8090/v1"  # llama-server(맥, Docker 밖). 로컬 고정
 
 
 settings = Settings()

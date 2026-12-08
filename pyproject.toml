@@ -43,3 +43,4 @@ markers = ["integration: 외부 서비스(Kafka, Neo4j 등)가 떠 있어야 하
 [project.scripts]
 aml-replay = "aml_kg.replay.cli:app"
 aml-labels = "aml_kg.labels.cli:app"
+aml-llm-probe = "aml_kg.llm.probe:app"

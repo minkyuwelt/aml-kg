@@ -6,7 +6,7 @@ ALL := --profile stream --profile query --profile graph --profile console
 CSV ?= data/raw/ibm-aml/HI-Small_Trans.csv
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -72,6 +72,14 @@ labels-check: ## 라벨 적재기: Trans 머리글·Patterns 파일만 읽어 �
 
 labels: ## 라벨 적재기: eval.tx_labels(전 거래)·eval.patterns(사건) 덮어쓰기. 맥은 /etc/hosts에 seaweedfs 필요
 	uv run aml-labels $(CSV) $(PATTERNS)
+
+LLM_MODEL ?= bartowski/Qwen_Qwen3.5-9B-GGUF:Q4_K_M
+
+llm-serve: ## 로컬 LLM 서버(llama-server, Metal, Docker 밖) 띄우기. 포트 8090. 처음은 6.2GB 다운로드
+	llama-server -hf $(LLM_MODEL) --jinja --port 8090 -c 16384
+
+llm-probe: ## PoC P2: 도구 호출 5건·일반 질문 2건·인용 초안 2건을 보내 표로. 도구 호출 5/5·10초 이내가 통과
+	uv run --extra agent aml-llm-probe
 
 eval-count: ## eval 테이블 점검. tx_labels와 joined는 aml.transactions 건수와 같아야 정상
 	@echo "tx_labels   $$($(MAKE) -s trino-sql Q='select count(*) from eval.tx_labels')"
