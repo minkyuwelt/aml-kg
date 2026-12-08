@@ -31,7 +31,7 @@ Timestamp,From Bank,Account,To Bank,Account,Amount Received,Receiving Currency,A
 
 | 열 | 비고 |
 |---|---|
-| Timestamp | `2022/09/01 00:20`. 분 단위, 초 없음. 10일치(2022-09-01 ~ 09-10) |
+| Timestamp | `2022/09/01 00:20`. 분 단위, 초 없음. 2022-09-01 ~ 09-18. 09-10까지가 99.98%, 09-11부터는 하루 400건 이하 꼬리(합 1,108건, `2026-12-08-partition-days-cloud.md`) |
 | From Bank / To Bank | `010`, `03208`처럼 앞에 0이 붙은 코드. **문자열로 유지**(숫자로 바꾸면 `010`과 `10`이 합쳐진다) |
 | Account (2번) | 열 이름이 겹친다. 읽을 때 `from_account`, `to_account`로 바꾼다 |
 | Amount Received / Receiving Currency | 받는 쪽 금액·통화 |
@@ -119,7 +119,7 @@ Patterns 거래를 Trans 행과 잇는 열이 없다. 라벨 적재기(`src/aml_
 | `tx.raw` 계약 | 11필드(CSV 10열 + tx_id). 라벨 제외 | ADR 0006, architecture 5.1 |
 | 라벨·사건 | 스트림 밖. Iceberg `eval` 네임스페이스에 별도 적재, 학습·평가 코드만 읽음 | ADR 0006 |
 | 경보 단위 | 계좌 + 하루 | ADR 0007 |
-| 시간 분할 | 09-01 ~ 09-07 학습, 09-08 ~ 09-10 평가. 평가 사건 약 110개(패턴별 약 15개 → 패턴별 점수는 흔들린다고 명시) | ADR 0007 |
+| 시간 분할 | 09-01 ~ 09-07 학습, 09-08 이후 전부 평가(09-18까지 꼬리 포함). 평가 사건 약 110개(패턴별 약 15개 → 패턴별 점수는 흔들린다고 명시) | ADR 0007 |
 | 특수 주체 | Country·Direct는 `Customer` 아님. 소유 관계로 묶지 않음 | ADR 0008 |
 | KYC | accounts의 Entity를 뼈대로, 이름·생년·국적만 합성 | architecture 2절 |
 | 특징 1차 후보 | 결제 방식별 비율, 환전 여부(통화 불일치), 자기 송금 제외 진출입 차수 | 1주차 |
