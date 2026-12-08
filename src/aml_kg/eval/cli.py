@@ -53,6 +53,12 @@ def split_cmd() -> None:
                 ],
                 ["평가", s.eval_tx, s.eval_laundering, pc_sum(s.patterns["in_eval"])],
                 ["걸친 사건", "", "", pc_sum(s.patterns["straddles"])],
+                [
+                    "주 표 사건 (평가 − 걸침)",
+                    "",
+                    "",
+                    pc_sum(s.patterns["in_eval"]) - pc_sum(s.patterns["straddles"]),
+                ],
             ],
         )
     )
