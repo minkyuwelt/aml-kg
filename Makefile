@@ -6,7 +6,7 @@ ALL := --profile stream --profile query --profile graph --profile console
 CSV ?= data/raw/ibm-aml/HI-Small_Trans.csv
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -83,6 +83,9 @@ llm-serve: ## 로컬 LLM 서버(llama-server, Metal, Docker 밖) 띄우기. 포�
 
 llm-probe: ## PoC P2: 도구 호출 5건·일반 질문 2건·인용 초안 2건을 보내 표로. 도구 호출 5/5·10초 이내가 통과
 	uv run --extra agent aml-llm-probe
+
+eval-split: ## 시간 분할(학습 < 09-08 ≤ 평가)·패턴별 사건 수·경보 예산 N 출력 (ADR 0007·0009). 쓰지 않음
+	uv run aml-eval split
 
 eval-count: ## eval 테이블 점검. tx_labels와 joined는 aml.transactions 건수와 같아야 정상
 	@echo "tx_labels   $$($(MAKE) -s trino-sql Q='select count(*) from eval.tx_labels')"
