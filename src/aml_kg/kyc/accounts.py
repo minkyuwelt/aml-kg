@@ -1,6 +1,7 @@
-"""accounts CSV → aml.accounts 표. 은행 코드는 거래 쪽 형식("0" + Bank ID)으로 맞춘다.
+"""accounts CSV → aml.accounts 표. 은행 코드의 기준 형식은 accounts의 Bank ID(앞 0 없음).
 
-규칙 근거: 거래의 (은행, 계좌) 515,088개가 이 변환으로 전부 accounts와 이어졌다
+거래 파일의 은행 코드는 Bank ID 앞에 0이 1개 또는 2개 붙어 은행마다 다르다. 그래서 거래 쪽이
+앞 0을 떼고 맞춘다. 숫자로 비교하면 거래 (은행, 계좌) 515,088개가 전부 이어진다
 (docs/runs/2026-12-08-accounts-join-mac.md).
 """
 
@@ -11,10 +12,6 @@ import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 
 from aml_kg.kyc.schema import ACCOUNTS, ACCOUNTS_HEADER, ENTITY_KINDS
-
-
-def to_tx_bank(bank_id: str) -> str:
-    return "0" + bank_id
 
 
 def entity_kind(entity_name: str) -> str:
@@ -36,7 +33,9 @@ def read_accounts(path: Path, limit: int | None = None) -> pa.Table:
     )
     if limit:
         raw = raw.slice(0, limit)
-    bank = pc.binary_join_element_wise("0", raw["Bank ID"], "")
+    bank = raw["Bank ID"]
+    if pc.any(pc.starts_with(bank, "0")).as_py():
+        raise ValueError("Bank ID에 앞 0이 있다. 계좌 키 규칙(앞 0 없음)을 다시 봐야 한다")
     kinds = pa.array([entity_kind(n) for n in raw["Entity Name"].to_pylist()], pa.string())
     return pa.table(
         {

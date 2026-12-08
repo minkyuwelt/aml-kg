@@ -104,7 +104,7 @@ flowchart LR
  "amount_paid": 9800.00, "currency_paid": "US Dollar",
  "amount_received": 9800.00, "currency_received": "US Dollar", "channel": "ACH"}
 ```
-은행 코드는 앞의 0을 지키기 위해 문자열. 금액은 DECIMAL(18,2). `channel`은 CSV `Payment Format` 7가지 그대로. **세탁 라벨은 없다.**
+은행 코드는 원본 보존을 위해 문자열(앞 0이 1~2개 붙어 있음. 계좌 키를 만들 때는 뗀다, 5.2 `accounts`). 금액은 DECIMAL(18,2). `channel`은 CSV `Payment Format` 7가지 그대로. **세탁 라벨은 없다.**
 
 `acct.features` (키: `account`) — Flink가 거래마다 갱신해 내보냄
 ```json
@@ -117,7 +117,7 @@ flowchart LR
 | 테이블 | 키 | 파티션 | 내용 |
 |---|---|---|---|
 | `transactions` | `tx_id` | `days(ts)` | `tx.raw`와 같은 11열. 라벨 없음 |
-| `accounts` | `account_id` (= `bank:number`) | — | accounts CSV 원본. 은행 코드는 거래 형식(`"0" + Bank ID`), 주체 ID·유형·원본 이름 |
+| `accounts` | `account_id` (= `BankID:number`) | — | accounts CSV 원본. 은행 코드는 Bank ID 그대로(앞 0 없음), 거래 쪽이 앞 0을 떼서 맞춤. 주체 ID·유형·원본 이름 |
 | `kyc_customers` | `entity_id` | — | 합성(Faker, 시드 = entity_id): 고객 4종의 이름·생년·국적. `make kyc` |
 | `kyc_persons` | `person_id` | — | 합성: 법인 대표자 1명, `represents` = entity_id |
 | `kyc_system_entities` | `entity_id` | — | country·direct 주체. 원본 이름, 합성 없음(ADR 0008) |

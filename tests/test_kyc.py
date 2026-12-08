@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from aml_kg.kyc.accounts import entity_kind, read_accounts, to_tx_bank
+from aml_kg.kyc.accounts import entity_kind, read_accounts
 from aml_kg.kyc.synth import identity, synthesize
 
 CSV = """Bank Name,Bank ID,Account Number,Entity ID,Entity Name
@@ -23,8 +23,8 @@ def accounts(tmp_path: Path):
     return read_accounts(p)
 
 
-def test_bank_code_matches_transactions_format(accounts) -> None:
-    assert to_tx_bank("210") == "0210" and to_tx_bank("331579") == "0331579"
+def test_bank_code_has_no_leading_zero(accounts) -> None:
+    assert not any(b.startswith("0") for b in accounts["bank"].to_pylist())
     assert accounts["account_id"].to_pylist()[:2] == ["0331579:80B779D80", "0210:809D86900"]
 
 
