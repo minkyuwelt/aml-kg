@@ -37,6 +37,7 @@ services:
       KAFKA_NUM_PARTITIONS: 4
       KAFKA_LOG_RETENTION_HOURS: 168        # 7일
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"  # 토픽은 명시적으로 만든다
+      KAFKA_LOG_DIRS: /var/lib/kafka/data       # 이미지 기본값은 /tmp(컨테이너 안)라 볼륨에 안 남는다
       KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
     volumes:
       - kafka-data:/var/lib/kafka/data

@@ -43,5 +43,5 @@ stream + query 합계 약 2.6 GiB.
 - 체크포인트가 `403 Access Denied`로 계속 실패하며 잡이 재시도 루프에 빠졌다. SeaweedFS 로그: "the request sets an ACL and failed the WriteAcp check". Flink의 presto S3 클라이언트가 PUT에 ACL을 붙인다. `iam.json` actions에 `WriteAcp` 추가로 해결. 그 사이 커밋되지 않은 Parquet 4개가 고아 파일로 남았다(건수 영향 없음).
 - `common.yaml`의 `#` 주석이 Flink 설정 파서에 키로 들어갔다. start.sh에서 주석 줄을 걷어내고 붙인다.
 - Iceberg 데이터 파일 쓰기(STS 발급 자격증명)와 Trino 읽기(`vended-credentials-enabled`)는 첫 시도에 됐다.
-- **전체 재기동 뒤 Kafka 건수가 0으로 돌아갔다.** 볼륨은 `/var/lib/kafka/data`에 붙였는데 `apache/kafka` 이미지의 기본 `log.dirs`는 `/tmp/kraft-combined-logs`라 데이터가 컨테이너 안에만 있었다. PR #2부터 있던 문제. `KAFKA_LOG_DIRS` 한 줄로 고칠 수 있다(별도 허락 뒤).
+- **전체 재기동 뒤 Kafka 건수가 0으로 돌아갔다.** 볼륨은 `/var/lib/kafka/data`에 붙였는데 `apache/kafka` 이미지의 기본 `log.dirs`는 `/tmp/kraft-combined-logs`라 데이터가 컨테이너 안에만 있었다. PR #2부터 있던 문제. `KAFKA_LOG_DIRS: /var/lib/kafka/data`로 고친 뒤 2건 넣고 `make down`/`make up` → 2건 유지 확인. 주의: 기존 볼륨에서 경로를 바꾸면 이전 메시지는 사라진다(어차피 /tmp에 있어 남아 있지 않았음).
 - 클라우드는 컨테이너 안 curl이 프록시 CA를 못 믿어 jar를 호스트에서 받아 볼륨에 넣었다. 맥에서는 `flink-init`이 그대로 받는다(5개, 약 160MB).
