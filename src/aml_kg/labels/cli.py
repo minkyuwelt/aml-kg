@@ -15,9 +15,10 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from aml_kg.labels import lake
+from aml_kg import lake
 from aml_kg.labels.match import Match, read_trans
 from aml_kg.labels.patterns import read_patterns
+from aml_kg.labels.schema import NAMESPACE
 from aml_kg.replay.reader import read_tx
 
 CHECK_ROWS = 100
@@ -69,14 +70,14 @@ def load(trans: Path, patterns: Path) -> int:
 
     cat = lake.catalog()
     with console.status("eval.tx_labels 쓰는 중"):
-        console.print(f"tx_labels  {lake.overwrite(cat, 'tx_labels', m.tx_labels)}")
+        console.print(f"tx_labels  {lake.overwrite(cat, NAMESPACE, 'tx_labels', m.tx_labels)}")
     if m.ambiguous:
         console.print(
             "[red]매칭이 애매해 patterns는 보류, pattern_id는 비움.[/] 위 표로 처리 방식을 정한다."
         )
         return 1
     with console.status("eval.patterns 쓰는 중"):
-        console.print(f"patterns   {lake.overwrite(cat, 'patterns', m.patterns)}")
+        console.print(f"patterns   {lake.overwrite(cat, NAMESPACE, 'patterns', m.patterns)}")
     console.print(f"[green]OK[/] {time.time() - t0:,.1f}s")
     return 0
 

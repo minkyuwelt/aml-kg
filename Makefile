@@ -4,9 +4,10 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 ALL := --profile stream --profile query --profile graph --profile console
 CSV ?= data/raw/ibm-aml/HI-Small_Trans.csv
+ACCOUNTS ?= data/raw/ibm-aml/HI-Small_accounts.csv
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split kyc-check kyc kyc-count
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -72,6 +73,19 @@ labels-check: ## 라벨 적재기: Trans 머리글·Patterns 파일만 읽어 �
 
 labels: ## 라벨 적재기: eval.tx_labels(전 거래)·eval.patterns(사건) 덮어쓰기. 맥은 /etc/hosts에 seaweedfs 필요
 	uv run aml-labels $(CSV) $(PATTERNS)
+
+kyc-check: ## KYC 적재기: accounts 앞 1,000행 유형별 수와 합성 표본 5명 (쓰지 않음)
+	uv run aml-kyc $(ACCOUNTS) --check
+
+kyc: ## KYC 적재기: aml.accounts(원본)·kyc_customers·kyc_persons·kyc_system_entities(합성) 덮어쓰기
+	uv run aml-kyc $(ACCOUNTS)
+
+kyc-count: ## kyc 표 점검. 마지막 줄(거래 계좌 / accounts에 있는 수)이 같아야 정상
+	@echo "accounts         $$($(MAKE) -s trino-sql Q='select count(*) from accounts')"
+	@echo "customers        $$($(MAKE) -s trino-sql Q='select count(*) from kyc_customers')"
+	@echo "persons          $$($(MAKE) -s trino-sql Q='select count(*) from kyc_persons')"
+	@echo "system_entities  $$($(MAKE) -s trino-sql Q='select count(*) from kyc_system_entities')"
+	@echo "tx accounts / in accounts  $$(docker exec -i aml-trino trino --catalog lakekeeper --schema aml --output-format TSV < infra/trino/kyc_join.sql)"
 
 ontology-check: ## 온톨로지·SHACL 규칙 테스트만 (문법, 5.3 표 일치, 합성 표본 통과/위반)
 	uv run --extra graph pytest -q tests/test_ontology.py

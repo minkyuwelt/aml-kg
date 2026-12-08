@@ -117,8 +117,10 @@ flowchart LR
 | 테이블 | 키 | 파티션 | 내용 |
 |---|---|---|---|
 | `transactions` | `tx_id` | `days(ts)` | `tx.raw`와 같은 11열. 라벨 없음 |
-| `accounts` | `account` | — | accounts CSV: 계좌, 은행, 소유 주체 ID·유형 |
-| `kyc_customers` | `entity_id` | — | 합성: 주체별 이름·생년·국적·대표자 |
+| `accounts` | `account_id` (= `bank:number`) | — | accounts CSV 원본. 은행 코드는 거래 형식(`"0" + Bank ID`), 주체 ID·유형·원본 이름 |
+| `kyc_customers` | `entity_id` | — | 합성(Faker, 시드 = entity_id): 고객 4종의 이름·생년·국적. `make kyc` |
+| `kyc_persons` | `person_id` | — | 합성: 법인 대표자 1명, `represents` = entity_id |
+| `kyc_system_entities` | `entity_id` | — | country·direct 주체. 원본 이름, 합성 없음(ADR 0008) |
 | `alerts` | `(account, alert_date)` | `alert_date` | 점수, 구간, 근거 ID 목록, 사용한 스냅샷 ID (ADR 0007) |
 | `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
 
@@ -168,7 +170,8 @@ STR 초안의 모든 문장은 이 `id` 중 하나 이상을 `[id]`로 인용해
 ```
 src/aml_kg/
   replay/    1  CSV → Kafka
-  lake/      2  Flink SQL 파일, Iceberg·Trino 접근
+  lake/      2  pyiceberg 읽기·쓰기 (Flink SQL 파일은 infra/flink/jobs)
+  kyc/       2  accounts 적재, 합성 KYC
   graph/     4·5 온톨로지(ttl), SHACL, 적재기, GDS 호출
   match/     6  Splink 설정, LLM 판정
   detect/    7·8 특징 결합, 모델, 구간 경계
