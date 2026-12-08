@@ -1,0 +1,185 @@
+# aml-kg 핵심 온톨로지 v1 (architecture.md 5.3의 정식 정의). 추론기는 쓰지 않는다: OWL은 구조·용어 문서화용,
+# 데이터 검수는 shapes.ttl(SHACL)이 한다. 한국어 label·comment는 조사 에이전트의 용어집으로도 쓰인다.
+# 표준 연결: FIBO(용어 출처, seeAlso만), FollowTheMoney(OpenSanctions 데이터 모델, 3주차 매칭 대응표),
+# ISO 20022(거래 금액 둘: InstructedAmount/SettlementAmount), SKOS(허용값을 개념으로).
+# 조사 층(Alert, Evidence, STRDraft, PROV-O)은 3주차에 https://aml-kg.local/ontology/case# 에 둔다.
+@prefix aml:  <https://aml-kg.local/ontology/core#> .
+@prefix kind: <https://aml-kg.local/ontology/kind#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix fibo-fnd-acc: <https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/> .
+@prefix fibo-fnd-pty: <https://spec.edmcouncil.org/fibo/ontology/FND/Parties/Parties/> .
+@prefix fibo-be-le:   <https://spec.edmcouncil.org/fibo/ontology/BE/LegalEntities/LegalPersons/> .
+@prefix ftm:  <https://followthemoney.tech/explorer/schemata/> .
+
+<https://aml-kg.local/ontology/core> a owl:Ontology ;
+    rdfs:label "aml-kg core"@ko ; owl:versionInfo "1.0" ;
+    rdfs:comment "계좌·고객·거래·제재대상 그래프의 클래스와 관계. Neo4j 라벨·관계 이름은 aml_kg.graph.ontology가 변환한다."@ko .
+
+### 클래스 ###
+
+aml:Party a owl:Class ;
+    rdfs:label "주체"@ko ;
+    rdfs:comment "계좌와 관계를 맺는 모든 것의 부모. 고객·특수주체·대표자가 여기 속한다."@ko ;
+    rdfs:seeAlso fibo-fnd-pty:Party .
+
+aml:Customer a owl:Class ; rdfs:subClassOf aml:Party ;
+    owl:disjointWith aml:SystemEntity ;
+    rdfs:label "고객"@ko ;
+    rdfs:comment "은행과 계약을 맺고 계좌를 소유하는 개인 또는 사업체. kind로 4종을 구분한다."@ko ;
+    rdfs:seeAlso fibo-be-le:LegalPerson, ftm:LegalEntity .
+
+aml:SystemEntity a owl:Class ; rdfs:subClassOf aml:Party ;
+    rdfs:label "특수주체"@ko ;
+    rdfs:comment "국가·암호화폐 거래소처럼 소유자가 없는 주체(ADR 0008). 계좌를 소유(owns)하지 않으며 GDS 투영에서 제외한다."@ko .
+
+aml:Person a owl:Class ; rdfs:subClassOf aml:Party ;
+    rdfs:label "대표자"@ko ;
+    rdfs:comment "법인 고객을 대표하는 자연인. 고객이 아니므로 계좌를 소유하지 않는다."@ko ;
+    rdfs:seeAlso fibo-fnd-pty:IndependentParty, ftm:Person .
+
+aml:Account a owl:Class ;
+    rdfs:label "계좌"@ko ;
+    rdfs:comment "은행 안의 계좌. 계좌 번호는 은행을 넘어 유일하지 않아 id는 '은행코드:계좌번호'다(docs/runs/2026-12-08-account-key-mac.md)."@ko ;
+    rdfs:seeAlso fibo-fnd-acc:Account, ftm:BankAccount .
+
+aml:Bank a owl:Class ;
+    rdfs:label "은행"@ko ;
+    rdfs:comment "계좌를 보유한 금융기관. IBM 데이터의 Bank ID가 code다."@ko .
+
+aml:Transaction a owl:Class ;
+    rdfs:label "거래"@ko ;
+    rdfs:comment "한 계좌에서 다른 계좌로의 송금 한 건. RDF 간선에는 속성이 못 붙어 노드로 두고, Neo4j에서는 (from)-[:SENT{...}]->(to) 관계로 접는다. 금액 둘은 ISO 20022의 InstructedAmount(amountPaid)와 SettlementAmount(amountReceived)에 해당한다."@ko ;
+    rdfs:seeAlso ftm:Payment .
+
+aml:SanctionedEntity a owl:Class ;
+    rdfs:label "제재대상"@ko ;
+    rdfs:comment "OpenSanctions의 제재 명단 항목. 상세 속성은 3주차 매칭 PR에서 FollowTheMoney 스키마를 보고 정한다."@ko ;
+    rdfs:seeAlso ftm:Sanction .
+
+### 관계 (Neo4j 관계로 변환: owns → OWNS) ###
+
+aml:owns a owl:ObjectProperty ;
+    rdfs:domain aml:Customer ; rdfs:range aml:Account ;
+    rdfs:label "소유"@ko ;
+    rdfs:comment "고객이 계좌를 소유한다. 주어가 Customer로 한정되어 특수주체·대표자는 소유할 수 없다."@ko ;
+    rdfs:seeAlso ftm:Ownership .
+
+aml:represents a owl:ObjectProperty ;
+    rdfs:domain aml:Person ; rdfs:range aml:Customer ;
+    rdfs:label "대표"@ko ;
+    rdfs:comment "대표자가 법인 고객을 대표한다. 상대는 kind가 corporation인 고객만(SHACL 10)."@ko ;
+    rdfs:seeAlso ftm:Directorship .
+
+aml:at a owl:ObjectProperty ;
+    rdfs:domain aml:Account ; rdfs:range aml:Bank ;
+    rdfs:label "개설 은행"@ko ;
+    rdfs:comment "계좌가 속한 은행. 계좌의 bank 코드와 같아야 한다(SHACL 2)."@ko .
+
+aml:from a owl:ObjectProperty ;
+    rdfs:domain aml:Transaction ; rdfs:range aml:Account ;
+    rdfs:label "보낸 계좌"@ko ;
+    rdfs:comment "거래의 송금 계좌(ISO 20022 Debtor). Neo4j SENT 관계의 시작."@ko .
+
+aml:to a owl:ObjectProperty ;
+    rdfs:domain aml:Transaction ; rdfs:range aml:Account ;
+    rdfs:label "받은 계좌"@ko ;
+    rdfs:comment "거래의 수취 계좌(ISO 20022 Creditor). Neo4j SENT 관계의 끝. 보낸 계좌와 같으면 Reinvestment."@ko .
+
+aml:mayMatch a owl:ObjectProperty ;
+    rdfs:domain aml:Customer ; rdfs:range aml:SanctionedEntity ;
+    rdfs:label "제재 일치 가능"@ko ;
+    rdfs:comment "Splink·LLM 매칭 결과. 확률 p와 이유는 RDF 간선에 못 붙어 3주차에 Match 노드로 둘지 정한다(미정)."@ko .
+
+### 데이터 속성 (Neo4j 속성으로 변환: ownerKind → owner_kind) ###
+
+aml:id a owl:DatatypeProperty ; rdfs:range xsd:string ;
+    rdfs:label "식별자"@ko ; rdfs:comment "노드의 키. 계좌는 '은행코드:계좌번호', 고객·특수주체는 IBM Entity ID."@ko .
+aml:bank a owl:DatatypeProperty ; rdfs:domain aml:Account ; rdfs:range xsd:string ;
+    rdfs:label "은행 코드"@ko ; rdfs:comment "계좌 키의 앞부분. 앞에 0이 붙은 코드라 문자열로 둔다."@ko .
+aml:number a owl:DatatypeProperty ; rdfs:domain aml:Account ; rdfs:range xsd:string ;
+    rdfs:label "계좌 번호"@ko ; rdfs:comment "IBM Account 열. 다른 은행에 같은 번호가 있을 수 있다(4개 확인)."@ko .
+aml:ownerKind a owl:ObjectProperty ; rdfs:domain aml:Account ; rdfs:range skos:Concept ;
+    rdfs:label "소유자 종류"@ko ; rdfs:comment "customer(고객 소유) 또는 system(특수주체 창구). system 계좌는 GDS 투영에서 뺀다."@ko .
+aml:kind a owl:ObjectProperty ; rdfs:range skos:Concept ;
+    rdfs:label "종류"@ko ; rdfs:comment "고객은 CustomerKind 4종, 특수주체는 SystemEntityKind 2종 중 하나."@ko .
+aml:name a owl:DatatypeProperty ; rdfs:range xsd:string ;
+    rdfs:label "이름"@ko ; rdfs:comment "고객·대표자·제재대상 이름. 고객·대표자 이름은 전부 합성이다(safety.md)."@ko .
+aml:dob a owl:DatatypeProperty ; rdfs:range xsd:date ;
+    rdfs:label "생년월일"@ko ; rdfs:comment "합성 KYC. 개인·대표자에만."@ko .
+aml:nationality a owl:DatatypeProperty ; rdfs:range xsd:string ;
+    rdfs:label "국적"@ko ; rdfs:comment "합성 KYC. ISO 3166-1 alpha-2."@ko .
+aml:code a owl:DatatypeProperty ; rdfs:domain aml:Bank ; rdfs:range xsd:string ;
+    rdfs:label "은행 코드"@ko ; rdfs:comment "IBM Bank ID. 계좌의 bank와 같은 값."@ko .
+aml:osId a owl:DatatypeProperty ; rdfs:domain aml:SanctionedEntity ; rdfs:range xsd:string ;
+    rdfs:label "OpenSanctions ID"@ko ; rdfs:comment "OpenSanctions 항목 식별자."@ko .
+
+aml:txId a owl:DatatypeProperty ; rdfs:domain aml:Transaction ; rdfs:range xsd:integer ;
+    rdfs:label "거래 번호"@ko ; rdfs:comment "CSV 행 번호. tx.raw·aml.transactions·eval.tx_labels와 같은 값(ADR 0006)."@ko .
+aml:ts a owl:DatatypeProperty ; rdfs:domain aml:Transaction ; rdfs:range xsd:dateTime ;
+    rdfs:label "시각"@ko ; rdfs:comment "거래 시각, 분 단위."@ko .
+aml:amountPaid a owl:DatatypeProperty ; rdfs:domain aml:Transaction ; rdfs:range xsd:decimal ;
+    rdfs:label "보낸 금액"@ko ; rdfs:comment "송금 계좌가 낸 금액(ISO 20022 InstructedAmount)."@ko .
+aml:currencyPaid a owl:DatatypeProperty ; rdfs:domain aml:Transaction ; rdfs:range xsd:string ;
+    rdfs:label "보낸 통화"@ko ; rdfs:comment "IBM 표기 그대로(예: US Dollar, Euro, Bitcoin)."@ko .
+aml:amountReceived a owl:DatatypeProperty ; rdfs:domain aml:Transaction ; rdfs:range xsd:decimal ;
+    rdfs:label "받은 금액"@ko ; rdfs:comment "수취 계좌에 들어온 금액(ISO 20022 SettlementAmount). 보낸 금액과 다르면 환전."@ko .
+aml:currencyReceived a owl:DatatypeProperty ; rdfs:domain aml:Transaction ; rdfs:range xsd:string ;
+    rdfs:label "받은 통화"@ko ; rdfs:comment "IBM 표기 그대로."@ko .
+aml:channel a owl:ObjectProperty ; rdfs:domain aml:Transaction ; rdfs:range skos:Concept ;
+    rdfs:label "결제 방식"@ko ; rdfs:comment "IBM Payment Format 7종 중 하나."@ko .
+
+# 계산 속성: 적재기가 아니라 분석 단계(GDS, 모델)가 채운다. 적재 검사(SHACL)에서 요구하지 않는다.
+aml:community a owl:DatatypeProperty ; rdfs:domain aml:Account ; rdfs:range xsd:integer ;
+    rdfs:label "커뮤니티"@ko ; rdfs:comment "GDS 커뮤니티 탐지 결과 ID."@ko .
+aml:pagerank a owl:DatatypeProperty ; rdfs:domain aml:Account ; rdfs:range xsd:decimal ;
+    rdfs:label "중심성"@ko ; rdfs:comment "GDS PageRank."@ko .
+aml:score a owl:DatatypeProperty ; rdfs:domain aml:Account ; rdfs:range xsd:decimal ;
+    rdfs:label "경보 점수"@ko ; rdfs:comment "탐지 모델 점수 0~1."@ko .
+aml:tier a owl:ObjectProperty ; rdfs:domain aml:Account ; rdfs:range skos:Concept ;
+    rdfs:label "구간"@ko ; rdfs:comment "점수를 코드 상수 경계로 나눈 green/yellow/red. green은 자동 종결(safety.md)."@ko .
+
+### 허용값 (SKOS 개념). 문자열 대신 개념을 써서 정의를 함께 둔다. ###
+
+aml:CustomerKind a skos:ConceptScheme ; rdfs:label "고객 종류"@ko ;
+    rdfs:comment "IBM accounts의 Entity 유형 중 고객 4종. FollowTheMoney 대응은 skos:exactMatch."@ko .
+kind:individual a skos:Concept ; skos:inScheme aml:CustomerKind ; skos:prefLabel "개인"@ko ;
+    skos:definition "자연인 고객."@ko ; skos:exactMatch ftm:Person .
+kind:corporation a skos:Concept ; skos:inScheme aml:CustomerKind ; skos:prefLabel "법인"@ko ;
+    skos:definition "법인 고객. 대표자(Person)를 가질 수 있다."@ko ; skos:exactMatch ftm:Company .
+kind:partnership a skos:Concept ; skos:inScheme aml:CustomerKind ; skos:prefLabel "조합"@ko ;
+    skos:definition "조합·합명회사 형태의 사업체."@ko ; skos:exactMatch ftm:Organization .
+kind:sole_proprietorship a skos:Concept ; skos:inScheme aml:CustomerKind ; skos:prefLabel "개인사업자"@ko ;
+    skos:definition "개인이 운영하는 사업체."@ko ; skos:exactMatch ftm:Organization .
+
+aml:SystemEntityKind a skos:ConceptScheme ; rdfs:label "특수주체 종류"@ko ;
+    rdfs:comment "IBM Entity 유형 중 소유자가 없는 2종(ADR 0008)."@ko .
+kind:country a skos:Concept ; skos:inScheme aml:SystemEntityKind ; skos:prefLabel "국가"@ko ;
+    skos:definition "국가 단위 주체. HI-Small의 Country #1은 암호화폐 세계 전체를 묶은 것."@ko .
+kind:direct a skos:Concept ; skos:inScheme aml:SystemEntityKind ; skos:prefLabel "직접"@ko ;
+    skos:definition "은행 자체 계좌 등 소유자 없는 소수 주체."@ko .
+
+aml:OwnerKind a skos:ConceptScheme ; rdfs:label "소유자 종류"@ko ;
+    rdfs:comment "계좌가 고객 소유인지 특수주체 창구인지."@ko .
+kind:customer a skos:Concept ; skos:inScheme aml:OwnerKind ; skos:prefLabel "고객 소유"@ko ;
+    skos:definition "Customer가 owns로 소유하는 계좌. 소유자 정확히 1."@ko .
+kind:system a skos:Concept ; skos:inScheme aml:OwnerKind ; skos:prefLabel "특수주체 창구"@ko ;
+    skos:definition "SystemEntity의 계좌. owns 관계가 없고 GDS 투영에서 뺀다."@ko .
+
+aml:Channel a skos:ConceptScheme ; rdfs:label "결제 방식"@ko ;
+    rdfs:comment "IBM Payment Format 7종(docs/data/ibm-aml-hi-small.md 2.1)."@ko .
+kind:ACH a skos:Concept ; skos:inScheme aml:Channel ; skos:prefLabel "ACH"@ko ; skos:definition "자동 이체 네트워크 송금."@ko .
+kind:Wire a skos:Concept ; skos:inScheme aml:Channel ; skos:prefLabel "Wire"@ko ; skos:definition "전신 송금."@ko .
+kind:Credit_Card a skos:Concept ; skos:inScheme aml:Channel ; skos:prefLabel "Credit Card"@ko ; skos:definition "신용카드 결제."@ko .
+kind:Cheque a skos:Concept ; skos:inScheme aml:Channel ; skos:prefLabel "Cheque"@ko ; skos:definition "수표."@ko .
+kind:Cash a skos:Concept ; skos:inScheme aml:Channel ; skos:prefLabel "Cash"@ko ; skos:definition "현금."@ko .
+kind:Bitcoin a skos:Concept ; skos:inScheme aml:Channel ; skos:prefLabel "Bitcoin"@ko ; skos:definition "암호화폐. 대부분 Country #1 계좌를 거친다."@ko .
+kind:Reinvestment a skos:Concept ; skos:inScheme aml:Channel ; skos:prefLabel "Reinvestment"@ko ; skos:definition "같은 계좌로의 재투자. 자기 자신으로 가는 간선."@ko .
+
+aml:Tier a skos:ConceptScheme ; rdfs:label "경보 구간"@ko ;
+    rdfs:comment "점수 구간 셋. 경계는 코드 상수(safety.md)."@ko .
+kind:green a skos:Concept ; skos:inScheme aml:Tier ; skos:prefLabel "🟢 자동 종결"@ko ; skos:definition "평가 세트에서 놓친 세탁 0건인 경계 아래. 조사관에게 가지 않는다."@ko .
+kind:yellow a skos:Concept ; skos:inScheme aml:Tier ; skos:prefLabel "🟡 재검토"@ko ; skos:definition "조사관 큐에 들어가되 우선순위 낮음."@ko .
+kind:red a skos:Concept ; skos:inScheme aml:Tier ; skos:prefLabel "🔴 조사"@ko ; skos:definition "조사 에이전트가 근거 꾸러미와 STR 초안을 만든다."@ko .

@@ -6,7 +6,7 @@ ALL := --profile stream --profile query --profile graph --profile console
 CSV ?= data/raw/ibm-aml/HI-Small_Trans.csv
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -37,7 +37,7 @@ lint: ## ruff 검사·포맷 확인
 	uv run ruff format --check src scripts tests
 
 test: ## 단위 테스트 (외부 서비스 필요한 것은 제외)
-	uv run pytest -q -m "not integration"
+	uv run --extra agent --extra graph pytest -q -m "not integration"
 
 verify: lint test ## 커밋 전 전체 검증 (lint + test + compose 문법)
 	@if [ -f infra/docker-compose.yml ]; then $(COMPOSE) $(ALL) config -q && echo "compose OK"; fi
@@ -72,6 +72,9 @@ labels-check: ## 라벨 적재기: Trans 머리글·Patterns 파일만 읽어 �
 
 labels: ## 라벨 적재기: eval.tx_labels(전 거래)·eval.patterns(사건) 덮어쓰기. 맥은 /etc/hosts에 seaweedfs 필요
 	uv run aml-labels $(CSV) $(PATTERNS)
+
+ontology-check: ## 온톨로지·SHACL 규칙 테스트만 (문법, 5.3 표 일치, 합성 표본 통과/위반)
+	uv run --extra graph pytest -q tests/test_ontology.py
 
 LLM_MODEL ?= bartowski/Qwen_Qwen3.5-9B-GGUF:Q4_K_M
 

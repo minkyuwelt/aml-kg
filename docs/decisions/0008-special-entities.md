@@ -20,4 +20,4 @@
 - 일반 고객과 같게 다루고 알고리즘에서 degree 상한으로 걸러내기: 코드가 한 곳에 모인다. 상한값을 정당화할 수 없고 일반 고객 중 거래가 많은 계좌도 함께 걸릴 수 있어 탈락.
 
 ## 결과·확인 방법
-온톨로지(`src/aml_kg/graph/ontology/`)에 `SystemEntity` 클래스와 SHACL 규칙("`SystemEntity`는 `OWNS`를 가질 수 없다") 추가. GDS 투영 코드에 제외 조건과 테스트.
+온톨로지(`src/aml_kg/graph/ontology/`)에 `SystemEntity` 클래스와 SHACL 규칙("`SystemEntity`는 `OWNS`를 가질 수 없다", 규칙 7·8) 추가 → 완료(온톨로지 v1 PR). GDS 투영 코드에 제외 조건과 테스트.

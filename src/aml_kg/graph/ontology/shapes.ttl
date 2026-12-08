@@ -1,0 +1,62 @@
+# aml-kg SHACL 검수 규칙 11개 (적재 관문, architecture 4단계). 번호는 docs/architecture.md 5.3과 테스트가 같이 쓴다.
+# 위반은 Neo4j에 들어가지 않고 오류 테이블로 간다. sh:message가 그 사유다.
+@prefix aml:  <https://aml-kg.local/ontology/core#> .
+@prefix kind: <https://aml-kg.local/ontology/kind#> .
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+aml:AccountShape a sh:NodeShape ; sh:targetClass aml:Account ;
+    sh:property [ sh:path aml:id ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:name "1" ; sh:message "[1] 계좌 id('은행코드:계좌번호')는 정확히 하나" ] ;
+    sh:property [ sh:path aml:bank ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:name "2" ; sh:message "[2] 계좌 bank 코드는 정확히 하나" ] ;
+    sh:property [ sh:path aml:number ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:name "2" ; sh:message "[2] 계좌 번호는 정확히 하나" ] ;
+    sh:property [ sh:path aml:at ; sh:minCount 1 ; sh:maxCount 1 ; sh:class aml:Bank ;
+        sh:name "2" ; sh:message "[2] 계좌는 은행(at) 하나에 속한다" ] ;
+    sh:property [ sh:path ( aml:at aml:code ) ; sh:equals aml:bank ;
+        sh:name "2" ; sh:message "[2] 계좌의 bank 코드와 at 은행의 code가 다르다" ] ;
+    sh:property [ sh:path aml:ownerKind ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( kind:customer kind:system ) ;
+        sh:name "3" ; sh:message "[3] ownerKind는 customer 또는 system" ] ;
+    # [8] 고객 소유 계좌는 소유자 정확히 1, 특수주체 창구 계좌는 소유자 0
+    sh:or (
+        [ sh:property [ sh:path aml:ownerKind ; sh:hasValue kind:customer ] ;
+          sh:property [ sh:path [ sh:inversePath aml:owns ] ; sh:minCount 1 ; sh:maxCount 1 ] ]
+        [ sh:property [ sh:path aml:ownerKind ; sh:hasValue kind:system ] ;
+          sh:property [ sh:path [ sh:inversePath aml:owns ] ; sh:maxCount 0 ] ]
+    ) ;
+    sh:message "[8] customer 계좌는 소유자(owns) 정확히 1, system 계좌는 0" .
+
+aml:CustomerShape a sh:NodeShape ; sh:targetClass aml:Customer ;
+    sh:property [ sh:path aml:kind ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( kind:individual kind:corporation kind:partnership kind:sole_proprietorship ) ;
+        sh:name "4" ; sh:message "[4] 고객 kind는 individual/corporation/partnership/sole_proprietorship" ] ;
+    sh:property [ sh:path aml:name ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:name "5" ; sh:message "[5] 고객 이름은 정확히 하나(합성)" ] .
+
+aml:SystemEntityShape a sh:NodeShape ; sh:targetClass aml:SystemEntity ;
+    sh:property [ sh:path aml:kind ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( kind:country kind:direct ) ;
+        sh:name "6" ; sh:message "[6] 특수주체 kind는 country 또는 direct" ] ;
+    sh:property [ sh:path aml:owns ; sh:maxCount 0 ;
+        sh:name "7" ; sh:message "[7] 특수주체는 계좌를 소유(owns)할 수 없다 (ADR 0008)" ] .
+
+aml:TransactionShape a sh:NodeShape ; sh:targetClass aml:Transaction ;
+    sh:closed true ; sh:ignoredProperties ( rdf:type ) ;
+    sh:message "[11] 거래에는 아래 9개 속성만 허용된다. 라벨 등 계약 밖 열은 들어올 수 없다 (safety.md)" ;
+    sh:property [ sh:path aml:txId ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:name "9" ; sh:message "[9] txId 정확히 하나(정수)" ] ;
+    sh:property [ sh:path aml:ts ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ; sh:name "9" ; sh:message "[9] ts 정확히 하나(dateTime)" ] ;
+    sh:property [ sh:path aml:amountPaid ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:decimal ; sh:name "9" ; sh:message "[9] amountPaid 정확히 하나(decimal)" ] ;
+    sh:property [ sh:path aml:currencyPaid ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:name "9" ; sh:message "[9] currencyPaid 정확히 하나" ] ;
+    sh:property [ sh:path aml:amountReceived ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:decimal ; sh:name "9" ; sh:message "[9] amountReceived 정확히 하나(decimal)" ] ;
+    sh:property [ sh:path aml:currencyReceived ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:name "9" ; sh:message "[9] currencyReceived 정확히 하나" ] ;
+    sh:property [ sh:path aml:channel ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( kind:ACH kind:Wire kind:Credit_Card kind:Cheque kind:Cash kind:Bitcoin kind:Reinvestment ) ;
+        sh:name "9" ; sh:message "[9] channel은 IBM Payment Format 7종 중 하나" ] ;
+    sh:property [ sh:path aml:from ; sh:minCount 1 ; sh:maxCount 1 ; sh:class aml:Account ; sh:name "9" ; sh:message "[9] 보낸 계좌(from) 정확히 하나" ] ;
+    sh:property [ sh:path aml:to ; sh:minCount 1 ; sh:maxCount 1 ; sh:class aml:Account ; sh:name "9" ; sh:message "[9] 받은 계좌(to) 정확히 하나" ] .
+
+aml:PersonShape a sh:NodeShape ; sh:targetClass aml:Person ;
+    sh:property [ sh:path aml:represents ; sh:class aml:Customer ;
+        sh:node [ sh:property [ sh:path aml:kind ; sh:hasValue kind:corporation ] ] ;
+        sh:name "10" ; sh:message "[10] 대표자는 kind가 corporation인 고객만 대표한다" ] .
