@@ -4,7 +4,7 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 ALL := --profile stream --profile query --profile graph --profile console
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs lake-smoke lake-ls
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -52,3 +52,10 @@ flink-job: ## Flink SQL 잡 제출. 예: make flink-job J=01_print_tx
 
 flink-jobs: ## 돌고 있는 Flink 잡 목록
 	docker exec aml-flink-jobmanager bin/flink list
+
+lake-smoke: ## 창고 점검 (Lakekeeper에 테이블 만들고 SeaweedFS에 파일 생겼는지)
+	uv run python scripts/lake_smoke.py
+
+lake-ls: ## SeaweedFS warehouse 버킷의 파일 목록 (S3 API)
+	@curl -s --aws-sigv4 "aws:amz:local-01:s3" --user aml-access:aml-secret-local-only \
+	  "http://localhost:8333/warehouse?list-type=2" | grep -o '<Key>[^<]*' | sed 's/<Key>/  /'
