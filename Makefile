@@ -47,7 +47,7 @@ kafka-topics: ## Kafka 토픽 목록
 kafka-smoke: ## Kafka 송수신 점검 (메시지 1건 보내고 읽기)
 	uv run python scripts/kafka_smoke.py
 
-flink-job: ## Flink SQL 잡 제출. 예: make flink-job J=01_print_tx
+flink-job: ## Flink SQL 잡 제출. 예: make flink-job J=02_tx_to_iceberg
 	docker exec aml-flink-jobmanager bin/sql-client.sh -f /jobs/$(J).sql
 
 flink-jobs: ## 돌고 있는 Flink 잡 목록
