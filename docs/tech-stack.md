@@ -337,7 +337,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 | PoC | 통과 기준 |
 |---|---|
 | P1 Flink SQL → Iceberg(Lakekeeper+SeaweedFS) → Trino | 1만 건 재생, `count(*)` 일치, 재실행 중복 없음 |
-| P2 ✱ llama-server + Qwen3.5-9B GGUF, JSON 도구 호출 | 5/5 성공, 응답 10초 이내 |
+| P2 ✱ llama-server + Qwen3.5-9B GGUF, JSON 도구 호출 | 5/5 성공, 응답 10초 이내 → 통과(`docs/runs/2026-12-08-llm-probe-mac.md`) |
 | P3 메모리 실측 | 프로필별 RAM, Docker 할당량 확정. `stream` 10GB 초과면 RisingWave 시도 |
 
 ### 1주차 데이터·스트림·온톨로지
