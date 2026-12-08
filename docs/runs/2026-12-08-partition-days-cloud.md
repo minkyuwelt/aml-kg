@@ -48,4 +48,19 @@ make tx-count
 첫 시도 `make partition`: `SET PROPERTIES`는 되고 optimize가 `Query exceeded per-node memory limit of 499.20MB`(TableScan 164MB + LocalExchange 134MB + TableWriter 106MB)로 실패.
 원인: Trino 기본 쿼리당 메모리 한도 = 힙(mem_limit 2g의 80%)의 30%. 2만 행 클라우드에서는 안 드러났다.
 조치: `infra/trino/config.properties`에 `query.max-memory-per-node=2GB`, Trino `mem_limit` 2g → 4g. 클라우드에서 기동 로그 `query.max-memory-per-node 988.80MB → 2GB` 확인.
-(두 번째 시도 결과를 여기 적는다)
+두 번째 `make partition`: `rewritten_data_files_count 17`, `added_data_files_count 18`. 잡 `32b8903c…` 취소 → 재제출 `a71a77e9…`.
+
+`make partitions` (파일 수 전부 1):
+
+| 날짜 | 건수 | 날짜 | 건수 |
+|---|---|---|---|
+| 09-01 | 1,114,921 | 09-06 | 482,089 |
+| 09-02 | 754,449 | 09-07 | 482,751 |
+| 09-03 | 207,382 | 09-08 | 482,773 |
+| 09-04 | 207,430 | 09-09 | 654,467 |
+| 09-05 | 482,650 | 09-10 | 208,325 |
+
+꼬리: 09-11 396 · 09-12 281 · 09-13 184 · 09-14 121 · 09-15 46 · 09-16 46 · 09-17 23 · 09-18 11 (합 1,108건, 전체의 0.02%).
+`make tx-count` kafka 5,078,345 = iceberg 5,078,345 (변화 없음). → **통과**
+
+메모: 데이터 메모(`docs/data/ibm-aml-hi-small.md`)와 ADR 0007은 "10일치(09-01~10)"라고 썼는데 실제로는 09-18까지 꼬리가 있다. 양이 적어 파티션·분할에는 영향이 작지만 문서는 고쳐야 한다(별도 허락).

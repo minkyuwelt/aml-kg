@@ -95,7 +95,7 @@ trino-sql: ## Trino에 SQL 한 줄. 예: make trino-sql Q="select count(*) from 
 partition: ## aml.transactions에 day(ts) 파티션 걸고 기존 파일 재작성. 끝나면 Flink 잡 취소·재제출 (infra/README.md)
 	@docker exec -i aml-trino trino --catalog lakekeeper --schema aml --output-format TSV < infra/trino/partition_transactions.sql
 
-partitions: ## aml.transactions 파티션별 건수·파일 수. 날짜 10개, 건수 합 = tx-count 가 정상
+partitions: ## aml.transactions 파티션별 건수·파일 수. HI-Small은 날짜 18개(09-01~18), 건수 합 = tx-count 가 정상
 	@docker exec aml-trino trino --catalog lakekeeper --schema aml --output-format TSV --execute 'select partition, record_count, file_count from "transactions$$partitions" order by 1'
 
 tx-count: ## 벨트(tx.raw) 건수와 창고(aml.transactions) 건수 비교. 같아야 정상
