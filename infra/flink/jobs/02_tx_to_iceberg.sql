@@ -13,7 +13,7 @@ CREATE CATALOG lakekeeper WITH (
 
 CREATE DATABASE IF NOT EXISTS lakekeeper.aml;
 
--- 파티션 days(ts)는 Flink DDL이 숨은 파티션을 못 만들어 Trino로 건다 (infra/README.md).
+-- 파티션 days(ts)는 Flink DDL이 숨은 파티션을 못 만들어 Trino로 건다: make partition (infra/README.md).
 CREATE TABLE IF NOT EXISTS lakekeeper.aml.transactions (
   tx_id             BIGINT,
   ts                TIMESTAMP(3),
