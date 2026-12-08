@@ -23,7 +23,7 @@
 | postgres | ✅ | `postgres:17-alpine`. Lakekeeper 장부 전용 |
 | lakekeeper-migrate | ✅ | 장부 스키마 생성 뒤 종료 |
 | lakekeeper | ✅ | `quay.io/lakekeeper/catalog:v0.15.1`. REST 카탈로그 + UI `http://localhost:8181`. 창고 `warehouse` → `s3://warehouse/iceberg/` |
-| lakekeeper-init | ✅ | 부트스트랩 + 창고 등록(`lakekeeper/warehouse.json`), 멱등 |
+| lakekeeper-init | ✅ | 부트스트랩 + 창고 등록, 저장소 설정 적용(`lakekeeper/storage.json`), 멱등 |
 
 ## query 프로필 진행
 
@@ -59,6 +59,7 @@
 - 체크포인트 실패로 잡이 재시도하면 커밋 안 된 Parquet 파일이 창고에 남을 수 있다(고아 파일). 테이블 건수에는 영향 없고, 정리는 나중에 Trino `remove_orphan_files`.
 - Flink DDL은 숨은 파티션(`days(ts)`)을 못 만든다. 재생기 PR에서 Trino로 건다.
 - `make tx-count`의 `kafka`는 토픽의 모든 메시지 수, `iceberg`는 계약에 맞는 행 수다. 계약에 안 맞는 메시지(필드 누락·타입 불일치)는 잡을 멈추지 않고 버려지므로 그만큼 차이가 난다.
+- Flink·Trino가 창고에 쓸 때 쓰는 S3 임시 자격증명(STS 토큰)은 **12시간**(`lakekeeper/storage.json`의 `sts-token-validity-seconds`, SeaweedFS 최대) 뒤 만료되고 Flink는 갱신하지 못한다. 잡이 12시간 넘게 돌면 `S3Exception … access key ID … does not exist` 로 재시작을 반복하므로 `bin/flink cancel <id>` 뒤 6번(재제출). 데이터·오프셋은 보존된다(`docs/runs/2026-12-08-replayer-cloud.md`).
 - 스키마를 바꿀 때는 Trino에서 `drop table transactions` 뒤 잡을 다시 제출한다(CREATE IF NOT EXISTS는 기존 테이블을 두기 때문).
 
 ## 창고 접속 정보 (로컬 전용, 비밀 아님)
