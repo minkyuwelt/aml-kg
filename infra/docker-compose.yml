@@ -37,6 +37,7 @@ services:
       KAFKA_NUM_PARTITIONS: 4
       KAFKA_LOG_RETENTION_HOURS: 168        # 7일
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"  # 토픽은 명시적으로 만든다
+      KAFKA_LOG_DIRS: /var/lib/kafka/data       # 이미지 기본값은 /tmp(컨테이너 안)라 볼륨에 안 남는다
       KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
     volumes:
       - kafka-data:/var/lib/kafka/data
@@ -216,6 +217,24 @@ services:
       lakekeeper:
         condition: service_healthy
     mem_limit: 64m
+
+  # ── query: 조회 창구(Trino) ─────────────────────────────────────────
+  # stream 프로필이 떠 있어야 한다 (Lakekeeper·SeaweedFS에 붙는다). 카탈로그 설정은 trino/lakekeeper.properties.
+  trino:
+    image: trinodb/trino:484
+    profiles: [query]
+    container_name: aml-trino
+    hostname: trino
+    ports:
+      - "8080:8080"          # 맥에서 http://localhost:8080 (웹 UI, 사용자 이름 아무거나)
+    volumes:
+      - ./trino/lakekeeper.properties:/etc/trino/catalog/lakekeeper.properties:ro
+    mem_limit: 2g            # JVM 힙은 한도의 80% (이미지 기본 MaxRAMPercentage)
+    healthcheck:
+      test: ["CMD", "/usr/lib/trino/bin/health-check"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
 
 volumes:
   kafka-data:
