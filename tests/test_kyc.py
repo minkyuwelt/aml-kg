@@ -25,7 +25,7 @@ def accounts(tmp_path: Path):
 
 def test_bank_code_has_no_leading_zero(accounts) -> None:
     assert not any(b.startswith("0") for b in accounts["bank"].to_pylist())
-    assert accounts["account_id"].to_pylist()[:2] == ["0331579:80B779D80", "0210:809D86900"]
+    assert accounts["account_id"].to_pylist()[:2] == ["331579:80B779D80", "210:809D86900"]
 
 
 def test_entity_kind_parsing() -> None:
