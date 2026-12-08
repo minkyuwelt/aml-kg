@@ -58,8 +58,8 @@ flowchart LR
 
 | 데이터 | 출처·라이선스 | 모양 | 역할 |
 |---|---|---|---|
-| IBM AML HI-Small | Kaggle, CDLA-Sharing-1.0 | 거래 약 500만 건, 계좌 약 52만 개, 세탁 라벨 0.10%, 패턴 파일 | 유일한 거래 원천. 합성이며 정답 라벨 있음 |
-| 합성 KYC | 우리가 생성 | 계좌 → 고객(개인/법인), 법인 → 대표자, 이름·생년·국적 | IBM 데이터에 없는 "사람" 정보. 일부 이름은 제재 명단 변형을 심음 |
+| IBM AML HI-Small | Kaggle, CDLA-Sharing-1.0 | 거래 약 508만 건(11열), 계좌→주체 약 52만 행, 세탁 사건 370개. 자세히 `docs/data/ibm-aml-hi-small.md` | 유일한 거래 원천. 합성이며 정답 라벨 있음 |
+| 합성 KYC | 우리가 생성 | accounts의 주체(Entity)에 이름·생년·국적·대표자를 덧붙임 | IBM 데이터에 없는 "사람" 정보. 일부 이름은 제재 명단 변형을 심음 |
 | OpenSanctions | CC BY-NC 4.0 | 제재 대상 인물·단체 | 매칭 대상 명단 |
 | OpenSanctions Pairs | CC BY-NC 4.0 | "두 기록이 같은 실체인가" 사람 정답 쌍 | 매칭 정확도의 1차 정답지 |
 | FIBO 일부 | MIT | 금융 용어 정의(온톨로지) | 그래프 스키마와 SHACL 규칙의 용어 출처 |
@@ -78,14 +78,14 @@ flowchart LR
 
 ## 4. 단계별 흐름
 
-거래 하나(예: `tx_id=10482`, 12/3 14:02, A→B, 9,800 USD)를 따라간다.
+거래 하나(예: `tx_id=10482`, 2022-09-03 14:02, 계좌 A→B, 9,800 US Dollar, ACH)를 따라간다.
 
 | # | 단계 | 기술 | 들어오는 것 | 나가는 것 |
 |---|---|---|---|---|
-| 1 | 재생 | Python (`aml_kg.replay`) | CSV 한 줄 | Kafka `tx.raw` 메시지, 키=보낸 계좌 |
+| 1 | 재생 | Python (`aml_kg.replay`) | CSV 한 줄 | Kafka `tx.raw` 메시지(라벨 제거, `tx_id`=행 번호), 키=보낸 계좌 |
 | 2 | 원본 보관 | Flink SQL → Iceberg | `tx.raw` | `transactions` 테이블 새 스냅샷 |
 | 3 | 시간 창 특징 | Flink SQL | `tx.raw` | `acct.features` 메시지 (계좌별 창 집계) |
-| 4 | 그래프 적재 | Python + pySHACL → Neo4j | `tx.raw`, 합성 KYC | 노드·관계 MERGE, 검사 실패는 오류 테이블 |
+| 4 | 그래프 적재 | Python + pySHACL → Neo4j | `tx.raw`, accounts, 합성 KYC | 노드·관계 MERGE, 검사 실패는 오류 테이블 |
 | 5 | 그래프 분석 | Neo4j GDS | 그래프 전체 | 계좌 속성: 커뮤니티 ID, 중심성 |
 | 6 | 제재 매칭 | Splink → 경계 구간만 LLM | 고객 이름·속성, OpenSanctions | `(:Customer)-[:MAY_MATCH]->(:SanctionedEntity)` 확률·이유 |
 | 7 | 점수 | Trino로 표 결합 → XGBoost / PyG GNN, MLflow 기록 | 3·5·6의 특징 + 라벨(학습 시) | 경보 점수 |
@@ -97,11 +97,14 @@ flowchart LR
 
 ### 5.1 Kafka 메시지
 
-`tx.raw` (키: `from_account`)
+`tx.raw` (키: `from_account`) — IBM CSV의 라벨 뺀 10열 + `tx_id`(CSV 행 번호). 11필드, ADR 0006.
 ```json
-{"tx_id": "10482", "ts": "2026-12-03T14:02:00Z", "from_bank": "011", "from_account": "A",
- "to_bank": "022", "to_account": "B", "amount": 9800.0, "currency": "USD", "channel": "ACH"}
+{"tx_id": 10482, "ts": "2022-09-03T14:02:00",
+ "from_bank": "011", "from_account": "8000EBD30", "to_bank": "022", "to_account": "8000F5340",
+ "amount_paid": 9800.00, "currency_paid": "US Dollar",
+ "amount_received": 9800.00, "currency_received": "US Dollar", "channel": "ACH"}
 ```
+은행 코드는 앞의 0을 지키기 위해 문자열. 금액은 DECIMAL(18,2). `channel`은 CSV `Payment Format` 7가지 그대로. **세탁 라벨은 없다.**
 
 `acct.features` (키: `account`) — Flink가 거래마다 갱신해 내보냄
 ```json
@@ -113,15 +116,24 @@ flowchart LR
 
 | 테이블 | 키 | 파티션 | 내용 |
 |---|---|---|---|
-| `transactions` | `tx_id` | `days(ts)` | 원본 거래 전체 열 + 라벨 열(`is_laundering`, 학습·평가만 읽음) |
-| `kyc_customers` | `customer_id` | — | 합성 고객·법인·대표자 |
-| `alerts` | `alert_id` | `days(created_at)` | 점수, 구간, 근거 ID 목록, 사용한 스냅샷 ID |
+| `transactions` | `tx_id` | `days(ts)` | `tx.raw`와 같은 11열. 라벨 없음 |
+| `accounts` | `account` | — | accounts CSV: 계좌, 은행, 소유 주체 ID·유형 |
+| `kyc_customers` | `entity_id` | — | 합성: 주체별 이름·생년·국적·대표자 |
+| `alerts` | `(account, alert_date)` | `alert_date` | 점수, 구간, 근거 ID 목록, 사용한 스냅샷 ID (ADR 0007) |
 | `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
+
+네임스페이스 `eval` (학습·평가 코드만 읽음, ADR 0006):
+
+| 테이블 | 키 | 내용 |
+|---|---|---|
+| `tx_labels` | `tx_id` | `is_laundering`, 속한 `pattern_id` |
+| `patterns` | `pattern_id` | 패턴 종류(8종), 거래 수, 시작·끝 시각 |
 
 ### 5.3 그래프 스키마 (Neo4j)
 
-노드: `Account{id, bank}` · `Customer{id, name, dob, nationality, kind: person/org}` · `Person`(대표자) · `Bank{code}` · `SanctionedEntity{os_id, name, ...}`
-관계: `(:Account)-[:SENT{tx_id, ts, amount, currency}]->(:Account)` · `(:Customer)-[:OWNS]->(:Account)` · `(:Person)-[:REPRESENTS]->(:Customer)` · `(:Account)-[:AT]->(:Bank)` · `(:Customer)-[:MAY_MATCH{p, reasons}]->(:SanctionedEntity)`
+노드: `Account{id, bank, owner_kind}` · `Customer{id, name, dob, nationality, kind: individual/corporation/partnership/sole_proprietorship}` · `SystemEntity{id, kind: country/direct}`(ADR 0008) · `Person`(대표자) · `Bank{code}` · `SanctionedEntity{os_id, name, ...}`
+관계: `(:Account)-[:SENT{tx_id, ts, amount_paid, currency_paid, channel}]->(:Account)` · `(:Customer)-[:OWNS]->(:Account)` · `(:Person)-[:REPRESENTS]->(:Customer)` · `(:Account)-[:AT]->(:Bank)` · `(:Customer)-[:MAY_MATCH{p, reasons}]->(:SanctionedEntity)`
+`SystemEntity`는 `OWNS`를 갖지 않는다. GDS는 `owner_kind = system` 계좌를 뺀 투영에서 돈다.
 계산 속성(GDS·모델이 씀): `Account.community`, `Account.pagerank`, `Account.score`, `Account.tier`
 
 정식 정의는 1주차 온톨로지(`src/aml_kg/graph/ontology/*.ttl`)와 SHACL 규칙에서 한다. 여기 표는 요약이다.
@@ -171,5 +183,6 @@ console/     10 Next.js
 
 | 단계 | 상태 |
 |---|---|
-| 1 재생 | Kafka 송수신 점검만 (`scripts/kafka_smoke.py`, 브랜치 `claude/poc-p1-kafka`) |
-| 2~10 | 미구현 |
+| 1 재생 | Kafka 송수신 점검만 (`scripts/kafka_smoke.py`). 재생기 미구현 |
+| 2 원본 보관 | Flink → Iceberg `aml.transactions` 11열, 체크포인트 복구 확인 (`infra/flink/jobs/02_tx_to_iceberg.sql`, `docs/runs/2026-12-08-flink-iceberg-trino-cloud.md`). Trino 조회 가능 |
+| 3~10 | 미구현 |
