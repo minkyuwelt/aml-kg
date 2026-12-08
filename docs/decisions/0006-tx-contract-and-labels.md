@@ -21,4 +21,4 @@ IBM AML HI-Small 실제 파일을 확인했다(`docs/data/ibm-aml-hi-small.md`).
 - 금액 DOUBLE: Flink·JSON에 더 단순. 합계·임계값 비교에서 센트 오차가 생겨 탈락.
 
 ## 결과·확인 방법
-`02_tx_to_iceberg.sql`과 `scripts/kafka_smoke.py`가 11필드로 맞고, `make tx-count`가 일치한다. 라벨 적재기는 재생기 PR에서 만들며, `aml.*` 테이블과 Neo4j에 `is_laundering`이 없음을 테스트로 고정한다.
+`02_tx_to_iceberg.sql`과 `scripts/kafka_smoke.py`가 11필드로 맞고, `make tx-count`가 일치한다. 라벨 적재기는 별도 PR(`src/aml_kg/labels/`, `make labels`)로 만들었다. `tx.raw` 계약·Flink 잡·재생기에 `is_laundering`이 없음은 `tests/test_labels.py`가 고정한다. Neo4j 쪽은 그래프 PR에서 같은 테스트를 더한다.

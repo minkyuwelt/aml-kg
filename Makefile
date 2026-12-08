@@ -4,8 +4,9 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 ALL := --profile stream --profile query --profile graph --profile console
 CSV ?= data/raw/ibm-aml/HI-Small_Trans.csv
+PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay lake-smoke lake-ls trino trino-sql tx-count
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -65,6 +66,18 @@ replay-sample: ## 재생기: 앞 1만 건만 tx.raw로 보내기 (본 실행 전
 
 replay: ## 재생기: CSV 전체를 tx.raw로 보내기. 끊겼으면 make replay R=--resume
 	uv run aml-replay $(CSV) $(R)
+
+labels-check: ## 라벨 적재기: Trans 머리글·Patterns 파일만 읽어 확인 (쓰지 않음)
+	uv run aml-labels $(CSV) $(PATTERNS) --check
+
+labels: ## 라벨 적재기: eval.tx_labels(전 거래)·eval.patterns(사건) 덮어쓰기. 맥은 /etc/hosts에 seaweedfs 필요
+	uv run aml-labels $(CSV) $(PATTERNS)
+
+eval-count: ## eval 테이블 점검. tx_labels와 joined는 aml.transactions 건수와 같아야 정상
+	@echo "tx_labels   $$($(MAKE) -s trino-sql Q='select count(*) from eval.tx_labels')"
+	@echo "laundering  $$($(MAKE) -s trino-sql Q='select count(*) from eval.tx_labels where is_laundering')"
+	@echo "patterns    $$($(MAKE) -s trino-sql Q='select count(*) from eval.patterns')"
+	@echo "joined      $$($(MAKE) -s trino-sql Q='select count(*) from eval.tx_labels l join aml.transactions t on l.tx_id = t.tx_id')"
 
 lake-smoke: ## 창고 점검 (Lakekeeper에 테이블 만들고 SeaweedFS에 파일 생겼는지)
 	uv run python scripts/lake_smoke.py

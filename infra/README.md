@@ -61,6 +61,8 @@
 - `make tx-count`의 `kafka`는 토픽의 모든 메시지 수, `iceberg`는 계약에 맞는 행 수다. 계약에 안 맞는 메시지(필드 누락·타입 불일치)는 잡을 멈추지 않고 버려지므로 그만큼 차이가 난다.
 - Flink·Trino가 창고에 쓸 때 쓰는 S3 임시 자격증명(STS 토큰)은 **12시간**(`lakekeeper/storage.json`의 `sts-token-validity-seconds`, SeaweedFS 최대) 뒤 만료되고 Flink는 갱신하지 못한다. 잡이 12시간 넘게 돌면 `S3Exception … access key ID … does not exist` 로 재시작을 반복하므로 `bin/flink cancel <id>` 뒤 6번(재제출). 데이터·오프셋은 보존된다(`docs/runs/2026-12-08-replayer-cloud.md`).
 - 스키마를 바꿀 때는 Trino에서 `drop table transactions` 뒤 잡을 다시 제출한다(CREATE IF NOT EXISTS는 기존 테이블을 두기 때문).
+- 맥에서 파이썬이 창고에 직접 쓰거나 읽을 때(`make labels`, 앞으로 Splink·평가 코드)는 `/etc/hosts`에 `127.0.0.1 seaweedfs` 한 줄이 필요하다. Lakekeeper가 내려주는 S3 주소가 컨테이너 이름(`seaweedfs:8333`)이고 pyiceberg는 그 주소를 내 설정보다 우선 쓰기 때문이다. `sudo sh -c 'echo "127.0.0.1 seaweedfs" >> /etc/hosts'` 한 번.
+- `eval` 네임스페이스(`tx_labels`, `patterns`)는 Flink가 아니라 `make labels`(pyiceberg)가 만들고 매번 덮어쓴다. 스키마를 바꾸면 Trino에서 `drop table eval.tx_labels` 뒤 다시 `make labels`.
 
 ## 창고 접속 정보 (로컬 전용, 비밀 아님)
 
