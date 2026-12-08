@@ -3,8 +3,9 @@
 
 COMPOSE := docker compose -f infra/docker-compose.yml
 ALL := --profile stream --profile query --profile graph --profile console
+CSV ?= data/raw/ibm-aml/HI-Small_Trans.csv
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm lake-smoke lake-ls trino trino-sql tx-count
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay lake-smoke lake-ls trino trino-sql tx-count
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -55,6 +56,15 @@ flink-jobs: ## 돌고 있는 Flink 잡 목록
 
 flink-restart-tm: ## 작업자만 재시작 (체크포인트 복구 시험: 잡이 마지막 체크포인트에서 이어가야 함)
 	$(COMPOSE) restart flink-taskmanager
+
+replay-check: ## 재생기: CSV 형식만 확인 (보내지 않음). 예: make replay-check CSV=경로
+	uv run aml-replay $(CSV) --check
+
+replay-sample: ## 재생기: 앞 1만 건만 tx.raw로 보내기 (본 실행 전 표본)
+	uv run aml-replay $(CSV) --limit 10000
+
+replay: ## 재생기: CSV 전체를 tx.raw로 보내기. 끊겼으면 make replay R=--resume
+	uv run aml-replay $(CSV) $(R)
 
 lake-smoke: ## 창고 점검 (Lakekeeper에 테이블 만들고 SeaweedFS에 파일 생겼는지)
 	uv run python scripts/lake_smoke.py

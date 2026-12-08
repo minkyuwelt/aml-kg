@@ -9,10 +9,11 @@ dependencies = [
   "pydantic>=2.9",
   "typer>=0.12",
   "rich>=13",
+  "pydantic-settings>=2.6",
+  "kafka-python-ng>=2.2",
 ]
 
 [project.optional-dependencies]
-stream = ["kafka-python-ng>=2.2"]
 lake = ["pyiceberg>=0.9", "trino>=0.330"]
 graph = ["neo4j>=5.26", "rdflib>=7", "pyshacl>=0.30"]
 ml = ["scikit-learn>=1.5", "xgboost>=2.1", "mlflow>=3.0"]
@@ -37,3 +38,6 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["integration: 외부 서비스(Kafka, Neo4j 등)가 떠 있어야 하는 테스트"]
+
+[project.scripts]
+aml-replay = "aml_kg.replay.cli:app"
