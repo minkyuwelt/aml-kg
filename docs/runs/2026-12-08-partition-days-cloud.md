@@ -45,4 +45,7 @@ make tx-count
 - 메타 테이블 이름의 `$`는 `make trino-sql Q=…`를 거치면 셸 변수로 사라진다. Makefile 안에서는 `$$partitions`로 쓴다.
 
 ## 맥 본 실행
-(508만 건 결과를 여기 적는다)
+첫 시도 `make partition`: `SET PROPERTIES`는 되고 optimize가 `Query exceeded per-node memory limit of 499.20MB`(TableScan 164MB + LocalExchange 134MB + TableWriter 106MB)로 실패.
+원인: Trino 기본 쿼리당 메모리 한도 = 힙(mem_limit 2g의 80%)의 30%. 2만 행 클라우드에서는 안 드러났다.
+조치: `infra/trino/config.properties`에 `query.max-memory-per-node=2GB`, Trino `mem_limit` 2g → 4g. 클라우드에서 기동 로그 `query.max-memory-per-node 988.80MB → 2GB` 확인.
+(두 번째 시도 결과를 여기 적는다)
