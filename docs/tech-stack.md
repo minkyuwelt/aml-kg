@@ -97,14 +97,14 @@ OpenSanctions ─→ Splink ─(경계 쌍만)→ 로컬 LLM 판정 ─→ :MATC
 ### 설계 원칙 한 줄 (2026 자료에서 공통으로 나온 것)
 **"모델은 읽고, 코드가 결정하고, 사람이 승인한다."** 🟢 자동 종결 여부는 LLM이 아니라 **점수 경계 코드**가 정한다. LLM은 근거를 모아 문장으로 쓰는 일만 한다. 같은 원칙이 공개 구현(sbolla-ai/aml-alert-agent)과 InfoQ SAR 초안 아키텍처 글에 나온다.
 
-### 노트북 메모리 예산 (추정, PoC에서 실측)
+### 노트북 메모리 예산 (P3 실측 `docs/runs/2026-12-08-memory-mac.md`)
 
-| 프로필 | 서비스 | 예상 RAM |
+| 프로필 | 서비스 | RAM (한도 합 / 유휴 사용) |
 |---|---|---|
-| `stream` | Kafka, Flink JM+TM, Lakekeeper(+Postgres), SeaweedFS | 6~8GB |
-| `query` | Trino | +3~4GB |
-| `graph` | Neo4j (heap 2G + page cache 2G) | 4~5GB |
-| (Docker 밖) | llama-server, Metal (모델 6.6GB + KV 캐시) | 8GB 안팎, 호스트 메모리 |
+| `stream` | Kafka, Flink JM+TM, Lakekeeper(+Postgres), SeaweedFS | 5.5GiB / 3.3GiB |
+| `query` | Trino | 4GiB / 3.2GiB (JVM이 힙을 미리 잡음) |
+| `graph` | Neo4j (heap 2G + page cache 2G) | 4~5GB (추정, 그래프 PR에서 실측) |
+| (Docker 밖) | llama-server, Metal (모델 6.2GB + KV 캐시) | 7GB 안팎, 호스트 메모리 |
 
 GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 
@@ -338,7 +338,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 |---|---|
 | P1 Flink SQL → Iceberg(Lakekeeper+SeaweedFS) → Trino | 1만 건 재생, `count(*)` 일치, 재실행 중복 없음 |
 | P2 ✱ llama-server + Qwen3.5-9B GGUF, JSON 도구 호출 | 5/5 성공, 응답 10초 이내 → 통과(`docs/runs/2026-12-08-llm-probe-mac.md`) |
-| P3 메모리 실측 | 프로필별 RAM, Docker 할당량 확정. `stream` 10GB 초과면 RisingWave 시도 |
+| P3 메모리 실측 | 프로필별 RAM, Docker 할당량 확정. `stream` 10GB 초과면 RisingWave 시도 → 통과, stream 5.5GiB(`docs/runs/2026-12-08-memory-mac.md`) |
 
 ### 1주차 데이터·스트림·온톨로지
 - IBM HI-Small EDA, 시간 분할 경계 확정 · ✱ OpenSanctions Pairs 내려받기·라이선스 확인·표본 추출
