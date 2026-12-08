@@ -3,7 +3,7 @@
     {
       "name": "aml",
       "credentials": [{ "accessKey": "aml-access", "secretKey": "aml-secret-local-only" }],
-      "actions": ["Read", "List", "Tagging", "Write"]
+      "actions": ["Read", "List", "Tagging", "Write", "WriteAcp"]
     }
   ],
   "sts": {

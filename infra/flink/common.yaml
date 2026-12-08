@@ -1,0 +1,11 @@
+# Flink 공통 설정 (JobManager·TaskManager 둘 다). start.sh가 compose의 FLINK_PROPERTIES 앞에 붙인다.
+# 체크포인트: 10초마다 SeaweedFS에 저장. Iceberg 커밋은 체크포인트 때만 일어난다 (시연용 짧은 간격).
+execution.checkpointing.interval: 10s
+execution.checkpointing.storage: filesystem
+execution.checkpointing.dir: s3://warehouse/flink-checkpoints
+execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
+# 체크포인트 쓰기용 S3 접속 (flink-s3-fs-presto 플러그인). 키는 seaweedfs/iam.json과 같다 (로컬 전용).
+s3.endpoint: http://seaweedfs:8333
+s3.path.style.access: true
+s3.access-key: aml-access
+s3.secret-key: aml-secret-local-only
