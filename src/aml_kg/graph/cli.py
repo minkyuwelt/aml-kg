@@ -1,8 +1,10 @@
 """그래프 적재기 CLI. 예: uv run aml-graph entities --limit 10000 (make graph-sample)
 
-entities --check   창고·Neo4j 접속, 네 표의 행 수, 디스크 여유만 보인다(쓰지 않음).
-entities --limit N 주체 N개만 끝까지(검사 → MERGE → 끝 검증). 표본 1만으로 전체 시간을 어림한다.
-entities --resume  data/graph-entities.state의 다음 묶음부터.
+entities      은행·계좌·고객·특수주체·대표자(주체). 먼저 돌린다.
+transactions  거래 → (from)-[:SENT]->(to). 주체가 적재된 뒤.
+공통 옵션  --check  창고·Neo4j 접속, 행 수, 디스크 여유만(쓰지 않음)
+          --limit N 앞 N건만 끝까지(검사 → MERGE → 끝 검증). 표본으로 전체 시간을 어림한다
+          --resume  data/graph-<단계>.state의 다음 묶음부터
 """
 
 import os
@@ -16,13 +18,18 @@ from rich.progress import Progress
 from rich.table import Table
 
 from aml_kg import lake
-from aml_kg.graph import entities, store
+from aml_kg.graph import entities, loader, store, transactions
 from aml_kg.graph.batches import TABLES
 from aml_kg.kyc.schema import NAMESPACE
 from aml_kg.settings import settings
 
 app = typer.Typer(add_completion=False)
 console = Console()
+Limit = Annotated[int, typer.Option(help="앞 N건만(주체 수 또는 거래 수). 0이면 전체")]
+Check = Annotated[bool, typer.Option("--check", help="접속·행 수만 확인")]
+Resume = Annotated[bool, typer.Option("--resume", help="마지막 성공 묶음 다음부터")]
+Workers = Annotated[int, typer.Option(help="SHACL 검사 프로세스 수")]
+CPUS = os.cpu_count() or 2
 
 
 def _table(title: str, rows: dict) -> Table:
@@ -34,10 +41,10 @@ def _table(title: str, rows: dict) -> Table:
     return t
 
 
-def check() -> None:
+def check(tables: tuple[str, ...]) -> None:
     cat = lake.catalog()
     rows = {}
-    for name in TABLES:
+    for name in tables:
         col = cat.load_table((NAMESPACE, name)).schema().column_names[0]
         rows[f"aml.{name}"] = lake.read(NAMESPACE, name, (col,)).num_rows
     driver = store.connect()
@@ -49,24 +56,25 @@ def check() -> None:
     console.print("[green]OK[/]")
 
 
-def run(limit: int, resume: bool, workers: int) -> None:
+def run(stage, limit: int, resume: bool, workers: int, unit: str) -> None:
     t0 = time.time()
-    with console.status("창고에서 네 표 읽고 묶음 나누는 중"):
-        batches = entities.plan(limit)
-    n_accounts = sum(len(b.accounts) for b in batches)
-    console.print(f"주체 묶음 {len(batches):,}개, 계좌 {n_accounts:,}, 워커 {workers}")
+    with console.status("창고에서 읽고 묶음 나누는 중"):
+        batches = stage.plan(limit)
+    console.print(f"{unit} 묶음 {len(batches):,}개, 워커 {workers}")
     with Progress(console=console) as progress:
         task = progress.add_task("검사·적재", total=len(batches))
-        result = entities.run(batches, resume, workers, lambda b, n: progress.advance(task))
+        result = loader.run(
+            stage.STAGE, batches, resume, workers, lambda b, n: progress.advance(task)
+        )
     took = time.time() - t0
-    location = entities.publish_errors()
-    console.print(f"aml.graph_errors {result.errors:>9,}  {location}")
-    _verify(batches, took)
+    location = loader.publish_errors(stage.STAGE)
+    console.print(f"aml.graph_errors({stage.STAGE.name}) {result.errors:>9,}  {location}")
+    _verify(stage.expected(batches, loader.errors(stage.STAGE)), took)
 
 
-def _verify(batches, took: float) -> None:
+def _verify(want: dict[str, int], took: float) -> None:
     driver = store.connect()
-    got, want = store.counts(driver), entities.expected(batches, entities.all_errors())
+    got = store.counts(driver)
     driver.close()
     t = Table(title=f"끝 검증 ({took:,.1f}s)")
     for c in ("라벨/관계", "Neo4j", "기대(입력−위반)", ""):
@@ -90,10 +98,19 @@ def main() -> None:
 
 @app.command("entities")
 def entities_cmd(
-    limit: Annotated[int, typer.Option(help="주체 수. 0이면 전체")] = 0,
-    check_only: Annotated[bool, typer.Option("--check", help="접속·행 수만 확인")] = False,
-    resume: Annotated[bool, typer.Option("--resume", help="마지막 성공 묶음 다음부터")] = False,
-    workers: Annotated[int, typer.Option(help="SHACL 검사 프로세스 수")] = os.cpu_count() or 2,
-) -> None:
-    """은행·계좌·고객·특수주체·대표자를 적재한다. 거래(SENT)는 다음 명령."""
-    check() if check_only else run(limit, resume, workers)
+    limit: Limit = 0, check_only: Check = False, resume: Resume = False,
+    workers: Workers = CPUS,
+) -> None:  # fmt: skip
+    """은행·계좌·고객·특수주체·대표자를 적재한다(주체 5,000개 묶음, 규칙 11개 전부)."""
+    check(TABLES) if check_only else run(entities, limit, resume, workers, "주체")
+
+
+@app.command("transactions")
+def transactions_cmd(
+    limit: Limit = 0, check_only: Check = False, resume: Resume = False,
+    workers: Workers = CPUS,
+) -> None:  # fmt: skip
+    """거래를 SENT 관계로 적재한다(1만 건 묶음, 거래 규칙 9·11). 주체 적재 뒤에."""
+    if check_only:
+        return check(("transactions",))
+    run(transactions, limit, resume, workers, "거래")

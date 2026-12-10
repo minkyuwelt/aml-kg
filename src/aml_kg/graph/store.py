@@ -37,6 +37,26 @@ ROW_KEYS = {
 }
 
 
+# 거래 한 건 = SENT 관계 하나(architecture 5.3). tx_id로 MERGE하므로 두 번 돌려도 같다.
+MERGE_SENT = """UNWIND $rows AS r
+    MATCH (a:Account {id: r.from_id}) MATCH (b:Account {id: r.to_id})
+    MERGE (a)-[s:SENT {tx_id: r.tx_id}]->(b)
+    SET s.ts = r.ts, s.amount_paid = r.amount_paid, s.currency_paid = r.currency_paid,
+        s.amount_received = r.amount_received, s.currency_received = r.currency_received,
+        s.channel = r.channel"""
+SENT_FIELDS = ("tx_id", "ts", "from_id", "to_id", "currency_paid", "currency_received", "channel")
+
+
+def sent_row(row: dict) -> dict:
+    """Neo4j 드라이버가 못 보내는 Decimal은 float로."""
+    out = {k: row[k] for k in SENT_FIELDS}
+    out["amount_paid"], out["amount_received"] = (
+        float(row["amount_paid"]),
+        float(row["amount_received"]),
+    )
+    return out
+
+
 def connect() -> Driver:
     driver = GraphDatabase.driver(
         settings.neo4j_uri, auth=(settings.neo4j_user, settings.neo4j_password)
@@ -51,6 +71,15 @@ def ensure_constraints(driver: Driver) -> None:
             f"CREATE CONSTRAINT {label.lower()}_{key} IF NOT EXISTS "
             f"FOR (n:{label}) REQUIRE n.{key} IS UNIQUE"
         )
+    driver.execute_query(
+        "CREATE CONSTRAINT sent_tx_id IF NOT EXISTS FOR ()-[s:SENT]-() REQUIRE s.tx_id IS UNIQUE"
+    )
+
+
+def account_ids(driver: Driver) -> tuple[set[str]]:
+    """적재된 계좌 id 전부. 거래 검사 워커의 초기화 인자라 튜플로 돌려준다."""
+    rows, _, _ = driver.execute_query("MATCH (a:Account) RETURN a.id AS id")
+    return ({r["id"] for r in rows},)
 
 
 def write(driver: Driver, batch: Batch, skip: set[tuple[str, str]]) -> dict[str, int]:

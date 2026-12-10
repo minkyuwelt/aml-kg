@@ -7,6 +7,7 @@ Lakekeeper가 내려주는 S3 주소가 `seaweedfs:8333`이라 맥에서는 /etc
 
 import pyarrow as pa
 from pyiceberg.catalog import Catalog, load_catalog
+from pyiceberg.expressions import AlwaysTrue
 
 from aml_kg.settings import settings
 
@@ -15,11 +16,14 @@ def catalog() -> Catalog:
     return load_catalog("lakekeeper", uri=settings.lakekeeper_uri, warehouse=settings.warehouse)
 
 
-def overwrite(cat: Catalog, namespace: str, name: str, data: pa.Table) -> str:
-    """<namespace>.<name>을 data로 덮어쓰고 메타데이터 위치를 돌려준다."""
+def overwrite(cat: Catalog, namespace: str, name: str, data: pa.Table, where: str = "") -> str:
+    """<namespace>.<name>을 data로 덮어쓰고 메타데이터 위치를 돌려준다.
+
+    where(예: "stage = 'entities'")를 주면 그 조건에 맞는 기존 행만 지우고 data를 더한다.
+    """
     cat.create_namespace_if_not_exists(namespace)
     table = cat.create_table_if_not_exists((namespace, name), schema=data.schema)
-    table.overwrite(data)
+    table.overwrite(data, overwrite_filter=where or AlwaysTrue())
     return table.metadata_location
 
 

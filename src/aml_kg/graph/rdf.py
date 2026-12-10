@@ -33,7 +33,7 @@ def node(kind: str, key: str) -> URIRef:
 
 
 def key_of(uri: str) -> tuple[str, str]:
-    """'…/data/account/010:A1' → ('account', '010:A1')."""
+    """'…/data/account/010:A1' → ('account', '010:A1'). 거래는 ('tx', '<tx_id>')."""
     kind, key = uri.removeprefix(DATA).split("/", 1)
     return kind, key
 
@@ -68,6 +68,33 @@ def entity_graph(batch: Batch) -> Graph:
     for s in batch.systems:
         n = _add(g, node("system", s["entity_id"]), AML.SystemEntity, id=s["entity_id"])
         g.add((n, AML.kind, KIND[s["kind"]]))
+    return g
+
+
+TX_LITERALS = ("txId", "ts", "amountPaid", "currencyPaid", "amountReceived", "currencyReceived")
+TX_COLUMNS = ("tx_id", "ts", "amount_paid", "currency_paid", "amount_received", "currency_received")
+
+
+def tx_graph(rows: list[dict], accounts: set[str]) -> Graph:
+    """거래 행 → Transaction 노드. from/to 계좌는 accounts에 있을 때만 Account 타입을 받는다.
+
+    없는 계좌는 타입이 없어 규칙 9(sh:class aml:Account)에 걸린다. channel의 공백은 '_'로
+    (kind:Credit_Card). 같은 계좌 URI는 rdflib가 합치므로 거래마다 더해도 그래프는 커지지 않는다.
+    """
+    g = Graph()
+    for r in rows:
+        n = _add(
+            g,
+            node("tx", r["tx_id"]),
+            AML.Transaction,
+            **dict(zip(TX_LITERALS, map(r.get, TX_COLUMNS), strict=True)),
+        )
+        if r["channel"] is not None:
+            g.add((n, AML.channel, KIND[r["channel"].replace(" ", "_")]))
+        for prop, aid in ((AML["from"], r["from_id"]), (AML.to, r["to_id"])):
+            g.add((n, prop, node("account", aid)))
+            if aid in accounts:
+                g.add((node("account", aid), RDF.type, AML.Account))
     return g
 
 
