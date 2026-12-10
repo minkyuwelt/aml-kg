@@ -71,7 +71,7 @@
 6. `make graph-count` → 라벨·관계별 수. `Account` = accounts 행 수 − 위반, `AT` = `Account`, `OWNS` = 고객 계좌 수, `REPRESENTS` = `Person`.
 7. `make graph-tx-check` → `aml.transactions` 행 수(맥 5,078,345), Neo4j 현재 수, `OK`. 주체(`Account`)가 먼저 들어가 있어야 한다.
 8. `make graph-tx-sample` → 거래 10만 건(묶음 10개)을 끝까지. `SENT` 행 `OK`, `통과`. **SENT가 없는 상태에서** 돌린다(이미 적재된 뒤 표본을 돌리면 Neo4j 수 > 기대로 `미달`이 나오지만 데이터는 정상).
-9. `make graph-tx` → 묶음 508개. 끊겼으면 `make graph-tx R=--resume`. 두 번 돌려도 수가 같다(tx_id로 MERGE). 끝 검증 `SENT` = 고유 tx_id 수 − 위반 거래 수(`통과`).
+9. `make graph-tx` → 묶음 508개, 맥 약 8분(`docs/runs/2026-12-10-graph-transactions-cloud.md`). 끊겼으면 `make graph-tx R=--resume`. 두 번 돌려도 수가 같다(tx_id로 MERGE). 끝 검증 `SENT` = 고유 tx_id 수 − 위반 거래 수(`통과`).
 10. 위반이 있으면 `make trino-sql Q="select stage, rule, count(*) from graph_errors group by 1, 2"`(query 프로필 다시 켠 뒤). 거래 위반은 대부분 규칙 9(from/to가 적재된 계좌가 아님). 거래 은행 코드의 앞 0은 적재기가 떼서 계좌 id(`BankID:번호`)와 맞춘다. 위반이 거래 수의 몇 배로 나오고 SENT가 0이면 이 규칙이 깨진 것이다(끝 검증도 기대 0은 `미달`로 본다).
 
 ### 알아둘 것
