@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-count
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -116,6 +116,18 @@ sanctions-count: ## 제재 표 점검: 세 표 건수와 심은 고객 이름이
 
 ontology-check: ## 온톨로지·SHACL 규칙 테스트만 (문법, 5.3 표 일치, 합성 표본 통과/위반)
 	uv run --extra graph pytest -q tests/test_ontology.py
+
+graph-check: ## 그래프 적재기 사전 점검: 창고 네 표 행 수·Neo4j 접속·디스크 (쓰지 않음). graph 프로필 필요
+	uv run --extra graph aml-graph entities --check
+
+graph-sample: ## 그래프 적재기 표본: 주체 1만 개를 끝까지(검사 → MERGE → 끝 검증). 빈 그래프에서 돌린다
+	uv run --extra graph aml-graph entities --limit 10000
+
+graph-entities: ## 그래프 적재기 본 실행: 은행·계좌·고객·특수주체·대표자 전부. 끊겼으면 make graph-entities R=--resume
+	uv run --extra graph aml-graph entities $(R)
+
+graph-count: ## Neo4j 라벨별 노드 수·관계 수
+	@docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only --format plain "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS n ORDER BY label UNION ALL MATCH ()-[r]->() RETURN type(r) AS label, count(*) AS n ORDER BY label"
 
 LLM_MODEL ?= bartowski/Qwen_Qwen3.5-9B-GGUF:Q4_K_M
 

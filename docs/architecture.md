@@ -85,7 +85,7 @@ flowchart LR
 | 1 | 재생 | Python (`aml_kg.replay`) | CSV 전체(Timestamp로 안정 정렬) | Kafka `tx.raw` 메시지(시간순, 라벨 제거, `tx_id`=원래 행 번호), 키=보낸 계좌 |
 | 2 | 원본 보관 | Flink SQL → Iceberg | `tx.raw` | `transactions` 테이블 새 스냅샷 |
 | 3 | 시간 창 특징 | Flink SQL | `tx.raw` | `acct.features` 메시지 (계좌별 창 집계) |
-| 4 | 그래프 적재 | Python + pySHACL → Neo4j | `tx.raw`, accounts, 합성 KYC | 노드·관계 MERGE, 검사 실패는 오류 테이블 |
+| 4 | 그래프 적재 | Python + pySHACL → Neo4j | Iceberg `accounts`·`kyc_*`(주체), `transactions`(거래) | 노드·관계 MERGE, 검사 실패는 `graph_errors` |
 | 5 | 그래프 분석 | Neo4j GDS | 그래프 전체 | 계좌 속성: 커뮤니티 ID, 중심성 |
 | 6 | 제재 매칭 | Splink → 경계 구간만 LLM | 고객 이름·속성, OpenSanctions | `(:Customer)-[:MAY_MATCH]->(:SanctionedEntity)` 확률·이유 |
 | 7 | 점수 | Trino로 표 결합 → XGBoost / PyG GNN, MLflow 기록 | 3·5·6의 특징 + 라벨(학습 시) | 경보 점수 |
@@ -134,6 +134,7 @@ flowchart LR
 | `sanction_names` | `(entity_id, name)` | — | 엔티티의 이름 1개 1행, kind = name/alias/weakAlias. 매칭은 이 표에 |
 | `alerts` | `(account, alert_date)` | `alert_date` | 점수, 구간, 근거 ID 목록, 사용한 스냅샷 ID (ADR 0007) |
 | `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
+| `graph_errors` | `(stage, batch, node)` | — | SHACL 위반 노드(URI)·규칙 번호·경로·메시지. Neo4j에 안 들어간 것. `make graph-entities`가 매번 덮어씀 |
 
 네임스페이스 `eval` (학습·평가 코드만 읽음, ADR 0006):
 
@@ -146,7 +147,7 @@ flowchart LR
 
 ### 5.3 그래프 스키마 (Neo4j)
 
-노드: `Account{id, bank, number, owner_kind}`(`id` = `bank:number`. 계좌 번호는 은행을 넘어 유일하지 않다, `docs/runs/2026-12-08-account-key-mac.md`) · `Customer{id, name, dob, nationality, kind: individual/corporation/partnership/sole_proprietorship}` · `SystemEntity{id, kind: country/direct}`(ADR 0008) · `Person`(대표자) · `Bank{code}` · `SanctionedEntity{os_id, name, ...}`
+노드: `Account{id, bank, number, owner_kind}`(`id` = `bank:number`. 계좌 번호는 은행을 넘어 유일하지 않다, `docs/runs/2026-12-08-account-key-mac.md`) · `Customer{id, name, dob, nationality, kind: individual/corporation/partnership/sole_proprietorship}` · `SystemEntity{id, kind: country/direct}`(ADR 0008) · `Person{id, name, dob, nationality}`(대표자) · `Bank{code, name}` · `SanctionedEntity{os_id, name, ...}`
 관계: `(:Account)-[:SENT{tx_id, ts, amount_paid, currency_paid, amount_received, currency_received, channel}]->(:Account)` · `(:Customer)-[:OWNS]->(:Account)` · `(:Person)-[:REPRESENTS]->(:Customer)` · `(:Account)-[:AT]->(:Bank)` · `(:Customer)-[:MAY_MATCH{p, reasons}]->(:SanctionedEntity)`
 `SystemEntity`는 `OWNS`를 갖지 않는다. GDS는 `owner_kind = system` 계좌를 뺀 투영에서 돈다.
 계산 속성(GDS·모델이 씀): `Account.community`, `Account.pagerank`, `Account.score`, `Account.tier`
@@ -203,4 +204,5 @@ console/     10 Next.js
 | 1 재생 | 재생기 `aml-replay`: CSV 전체를 Timestamp로 정렬해 tx.raw로(맥 508만 건 207초), `--check`/`--limit`/`--resume` (`src/aml_kg/replay/`, `docs/runs/2026-12-10-flink-features-mac.md`) |
 | 2 원본 보관 | Flink → Iceberg `aml.transactions` 11열, 체크포인트 복구 확인 (`infra/flink/jobs/02_tx_to_iceberg.sql`, `docs/runs/2026-12-08-flink-iceberg-trino-cloud.md`). Trino 조회 가능 |
 | 3 시간 창 특징 | Flink → Kafka `acct.features` 4열, 기대값 점검·TaskManager 재시작 복구 확인, 맥 508만 건 약 60초 (`infra/flink/jobs/03_features.sql`, `docs/runs/2026-12-10-flink-features-mac.md`) |
-| 4~10 | 미구현 |
+| 4 그래프 적재 | 주체 적재 `aml-graph entities`: Iceberg 네 표 → 주체 5,000개 묶음 → SHACL 전 규칙(프로세스 병렬) → Neo4j MERGE, 위반은 `aml.graph_errors`. `--check`/`--limit`/`--resume`/`--workers`, 끝 검증(입력−위반 = Neo4j 수) (`src/aml_kg/graph/`, `docs/runs/2026-12-10-graph-entities-cloud.md`). **거래(SENT) 적재는 미구현** |
+| 5~10 | 미구현 |
