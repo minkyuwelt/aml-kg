@@ -6,7 +6,7 @@
 |---|---|---|
 | stream | kafka, flink-jobmanager, flink-taskmanager, lakekeeper(+postgres), seaweedfs | PoC P1 |
 | query | trino | PoC P1 |
-| graph | neo4j | 2주차 |
+| graph | neo4j | 2주차 4·5단계 |
 | llm | llama-server | PoC P2 |
 | console | next.js, langgraph | 2주차 |
 
@@ -31,6 +31,12 @@
 |---|---|---|
 | trino | ✅ | `trinodb/trino:484`. 카탈로그 `lakekeeper`(`trino/lakekeeper.properties`) → Lakekeeper REST → SeaweedFS. stream 프로필이 떠 있어야 한다. 웹 UI `http://localhost:8080` |
 
+## graph 프로필 진행
+
+| 서비스 | 상태 | 비고 |
+|---|---|---|
+| neo4j | ✅ | `neo4j:5.26.17-community` + GDS 플러그인(시작 때 내려받음, 인터넷 필요). 힙 2g + 페이지 캐시 2g, 한도 4.5g. 브라우저 `http://localhost:7474`(neo4j / `aml-local-only`), 드라이버 `bolt://localhost:7687`. 데이터는 볼륨 `neo4j-data` |
+
 ## 포트 (맥 호스트)
 
 | 포트 | 서비스 |
@@ -40,6 +46,8 @@
 | 8181 | lakekeeper REST + UI |
 | 8333 | seaweedfs S3 API |
 | 8080 | trino (SQL + 웹 UI) |
+| 7474 | neo4j 브라우저 |
+| 7687 | neo4j bolt(드라이버) |
 
 ## 점검 순서
 
@@ -53,6 +61,16 @@
 8. `make flink-restart-tm` → 잡이 마지막 체크포인트에서 스스로 이어간다(`make flink-jobs`에 `(RUNNING)`). `make kafka-smoke` 한 번 → `make tx-count` 둘 다 N+1. 중복 확인: `make trino-sql Q="select count(*) - count(distinct tx_id) from transactions"` → `0`.
 9. `make flink-job J=03_features` → `Job ID: …`. `make features-smoke` → 표 5줄 전부 기대값과 같고 `OK`. 두 번 돌려도 OK(시각을 매번 뒤로 잡는다).
 
+### 그래프 적재 (graph 프로필, `make kyc` 뒤)
+
+1. `make down P=query` → Trino를 내린다(세 프로필 합계 15.5GB는 맥 한도와 같아서 적재 중에는 둘만 켠다).
+2. `make up P=graph` → `make ps`에 neo4j `healthy`(처음은 GDS 플러그인 다운로드로 1~2분).
+3. `make graph-check` → 네 표 행 수(맥: accounts 518,581 / customers 166,203 / persons 55,530 / system 4), `neo4j … 접속 OK`, `OK`.
+4. `make graph-sample` → 주체 1만 개(묶음 2개)를 끝까지. 끝 검증 표 전부 `OK`, `통과`. **빈 그래프에서** 돌려야 끝 검증이 맞는다(이미 적재된 뒤 표본을 다시 돌리면 Neo4j 수 > 기대로 `미달`이 나오지만 데이터는 정상).
+5. `make graph-entities` → 묶음 34개(주체 166,207). 끝 검증 `통과`. 끊겼으면 `make graph-entities R=--resume`. 두 번 돌려도 수가 같다(MERGE).
+6. `make graph-count` → 라벨·관계별 수. `Account` = accounts 행 수 − 위반, `AT` = `Account`, `OWNS` = 고객 계좌 수, `REPRESENTS` = `Person`.
+7. 위반이 있으면 `make trino-sql Q="select rule, count(*) from graph_errors group by 1"`(query 프로필 다시 켠 뒤).
+
 ### 알아둘 것
 
 - Iceberg 커밋은 체크포인트 때만(10초) 일어난다. 그 전에는 Parquet 파일만 생기고 Trino에는 안 보인다.
@@ -61,12 +79,14 @@
 - 03 잡을 처음 제출하면 tx.raw를 처음부터 다 읽는다(맥 508만 건은 몇 분). 다 읽었는지는 `docker exec aml-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --group flink-features`의 LAG 네 줄이 0인지로 본다(`no active members`는 정상). 그 뒤 smoke.
 - tx.raw를 처음부터 다시 채워야 하면(순서가 틀린 재생 등): 잡 cancel → 그룹 삭제(`kafka-consumer-groups.sh … --delete --group flink-iceberg --group flink-features`) → 토픽 삭제(`kafka-topics.sh … --delete --topic tx.raw`, acct.features도) → `make up P=stream`(kafka-init이 다시 만든다) → Trino `delete from transactions` → 재생 → 6번·9번. 볼륨은 그대로라 다른 표는 남는다.
 - TaskManager 메모리는 봉투별로 나뉘고(힙·관리·네트워크·JVM) 03 잡의 24시간 OVER 창 상태는 **힙**에 쌓인다. 거래 한 건이 다리 두 줄이 되어 24시간 분량 약 56만 줄이 늘 살아 있으므로 `taskmanager.memory.process.size`는 3584m(관리 메모리 128m, 힙 약 2.4GB). 1536m(힙 약 430MB)에서는 정렬된 tx.raw 전체를 넣자 `OutOfMemoryError: Java heap space`로 TaskManager가 죽었다(`docs/runs/2026-12-10-flink-features-mac.md`). `make ps`에 컨테이너가 없고 `make flink-jobs`가 RESTARTING이면 어느 서비스가 죽은 것이다.
-- 메모리 한도(`mem_limit`) 합계는 약 11GB, 기준은 맥 Docker Desktop 15.6GB(compose 맨 위 주석). 상시 서비스는 `restart: unless-stopped`라 죽으면 다시 올라온다. 어떤 컨테이너가 죽었는지는 `docker inspect aml-<이름> --format '{{.State.ExitCode}} {{.State.OOMKilled}}'`(137·true = 메모리 한도 초과, 239 = Flink 자체 종료·힙 부족).
+- 메모리 한도(`mem_limit`) 합계는 약 15.5GB(stream 7 + query 4 + graph 4.5), 기준은 맥 Docker Desktop 15.6GB(compose 맨 위 주석). 세 프로필을 동시에 켜지 않는다: 그래프 적재 중에는 `make down P=query`. 상시 서비스는 `restart: unless-stopped`라 죽으면 다시 올라온다. 어떤 컨테이너가 죽었는지는 `docker inspect aml-<이름> --format '{{.State.ExitCode}} {{.State.OOMKilled}}'`(137·true = 메모리 한도 초과, 239 = Flink 자체 종료·힙 부족).
 - SeaweedFS가 죽어 있으면 Flink 로그에 `Connect to seaweedfs:8333 [seaweedfs/127.0.0.1] … Connection refused`가 나온다. 컨테이너가 없으면 Docker DNS가 맥 `/etc/hosts`의 `127.0.0.1 seaweedfs` 줄로 넘기기 때문이지 Flink 설정 문제가 아니다. 03 잡은 체크포인트마다 상태 전체(수십~수백 MB)를 쓰므로 간격을 60초로 둔다(`03_features.sql` 맨 위 SET).
 - 체크포인트 실패로 잡이 재시도하면 커밋 안 된 Parquet 파일이 창고에 남을 수 있다(고아 파일). 테이블 건수에는 영향 없고, 정리는 나중에 Trino `remove_orphan_files`.
 - Flink DDL은 숨은 파티션(`days(ts)`, Trino 표기 `day(ts)`)을 못 만든다. 테이블이 생긴 뒤 `make partition` 한 번(파티션 설정 + 기존 파일 날짜별 재작성, 508만 건 1~2분). **돌고 있는 잡은 옛 규격으로 계속 쓰므로** 그 뒤 `bin/flink cancel <id>`와 6번(재제출)을 한다. `make partitions`로 날짜별 건수(합 = `make tx-count`)를 확인한다(`docs/runs/2026-12-08-partition-days-cloud.md`).
 - `make tx-count`의 `kafka`는 토픽의 모든 메시지 수, `iceberg`는 계약에 맞는 행 수다. 계약에 안 맞는 메시지(필드 누락·타입 불일치)는 잡을 멈추지 않고 버려지므로 그만큼 차이가 난다.
 - Flink·Trino가 창고에 쓸 때 쓰는 S3 임시 자격증명(STS 토큰)은 **12시간**(`lakekeeper/storage.json`의 `sts-token-validity-seconds`, SeaweedFS 최대) 뒤 만료되고 Flink는 갱신하지 못한다. 잡이 12시간 넘게 돌면 `S3Exception … access key ID … does not exist` 로 재시작을 반복하므로 `bin/flink cancel <id>` 뒤 6번(재제출). 데이터·오프셋은 보존된다(`docs/runs/2026-12-08-replayer-cloud.md`).
+- Neo4j의 GDS 플러그인은 컨테이너가 처음 뜰 때 `graphdatascience.ninja`에서 내려받는다. 막힌 네트워크(클라우드 컨테이너)에서는 로그에 `could not query … versions.json`이 찍히고 플러그인 없이 뜬다. 적재(4단계)는 플러그인 없이도 되고, 5단계(GDS)만 영향받는다.
+- Neo4j 그래프를 비우려면(표본 재실행 등) `docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only "MATCH (n) CALL { WITH n DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS"`. 볼륨 삭제는 `make nuke`(전체).
 - 스키마를 바꿀 때는 Trino에서 `drop table transactions` 뒤 잡을 다시 제출한다(CREATE IF NOT EXISTS는 기존 테이블을 두기 때문).
 - 맥에서 파이썬이 창고에 직접 쓰거나 읽을 때(`make labels`, 앞으로 Splink·평가 코드)는 `/etc/hosts`에 `127.0.0.1 seaweedfs` 한 줄이 필요하다. Lakekeeper가 내려주는 S3 주소가 컨테이너 이름(`seaweedfs:8333`)이고 pyiceberg는 그 주소를 내 설정보다 우선 쓰기 때문이다. `sudo sh -c 'echo "127.0.0.1 seaweedfs" >> /etc/hosts'` 한 번.
 - `eval` 네임스페이스(`tx_labels`, `patterns`)는 Flink가 아니라 `make labels`(pyiceberg)가 만들고 매번 덮어쓴다. 스키마를 바꾸면 Trino에서 `drop table eval.tx_labels` 뒤 다시 `make labels`.

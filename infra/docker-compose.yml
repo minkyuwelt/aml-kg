@@ -1,5 +1,6 @@
 # aml-kg 로컬 인프라. 프로필별로 켠다: make up P=stream
-# 서비스마다 mem_limit를 적는다. 합계 약 11GB(stream 약 7GB + Trino 4GB), 기준은 맥 Docker Desktop 15.6GB.
+# 서비스마다 mem_limit를 적는다. 합계 약 15.5GB(stream 약 7GB + Trino 4GB + Neo4j 4.5GB), 기준은 맥 Docker Desktop 15.6GB.
+# 세 프로필을 다 켜면 빡빡하다. 그래프 적재 중에는 query(Trino)를 내린다: make down P=query.
 # 데이터 규모가 바뀌면 다시 계산한다: 2026-12-10 정렬 재생 뒤 TaskManager 힙·SeaweedFS가 차례로 OOM(docs/runs).
 # 상시 서비스는 restart: unless-stopped(죽으면 다시 올라온다). init 컨테이너는 한 번만 돌므로 없다.
 name: aml-kg
@@ -250,8 +251,35 @@ services:
       timeout: 5s
       retries: 18
 
+  # ── graph: 그래프 DB(Neo4j) ─────────────────────────────────────────
+  # 커뮤니티판 + GDS 플러그인(5단계). 힙 2g + 페이지 캐시 2g, 한도 4.5g. 비밀번호는 로컬 전용 값(settings.neo4j_password).
+  neo4j:
+    image: neo4j:5.26.17-community
+    profiles: [graph]
+    container_name: aml-neo4j
+    hostname: neo4j
+    ports:
+      - "7474:7474"          # 맥에서 http://localhost:7474 (브라우저)
+      - "7687:7687"          # 드라이버(bolt)
+    environment:
+      NEO4J_AUTH: neo4j/aml-local-only
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      NEO4J_server_memory_heap_initial__size: 2g
+      NEO4J_server_memory_heap_max__size: 2g
+      NEO4J_server_memory_pagecache_size: 2g
+    volumes:
+      - neo4j-data:/data
+    mem_limit: 4608m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p aml-local-only 'RETURN 1' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+
 volumes:
   kafka-data:
   flink-jars:
   seaweed-data:
   postgres-data:
+  neo4j-data:
