@@ -82,8 +82,8 @@ def _verify(want: dict[str, int], took: float) -> None:
     ok = True
     for k, w in want.items():
         g = got.get(k, 0)
-        ok &= g == w
-        t.add_row(k, f"{g:,}", f"{w:,}", "OK" if g == w else "다름")
+        ok &= g == w > 0  # 전부 위반으로 빠져 0 = 0이 되는 경우는 통과가 아니다
+        t.add_row(k, f"{g:,}", f"{w:,}", "OK" if g == w > 0 else "다름")
     console.print(t)
     console.print(
         "[green]통과[/]" if ok else "[red]미달[/]: 위반 표(aml.graph_errors)와 로그를 본다"

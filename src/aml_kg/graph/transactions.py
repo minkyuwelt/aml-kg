@@ -25,7 +25,7 @@ COLUMNS = (
 @dataclass
 class TxBatch:
     index: int
-    rows: list[dict]  # COLUMNS 열의 행. from_id/to_id는 '은행코드:계좌번호'로 미리 합친다
+    rows: list[dict]  # COLUMNS 열의 행 + from_id/to_id('BankID:계좌번호', _with_ids)
 
 
 _shapes = None
@@ -69,8 +69,9 @@ def plan(limit: int = 0, size: int = 10000) -> list[TxBatch]:
 
 
 def _with_ids(row: dict) -> dict:
-    row["from_id"] = f"{row['from_bank']}:{row['from_account']}"
-    row["to_id"] = f"{row['to_bank']}:{row['to_account']}"
+    """계좌 id는 'BankID:번호'. 거래 은행 코드는 앞 0이 1~2개 붙어 있어 뗀다(architecture 5.2)."""
+    row["from_id"] = f"{row['from_bank'].lstrip('0')}:{row['from_account']}"
+    row["to_id"] = f"{row['to_bank'].lstrip('0')}:{row['to_account']}"
     return row
 
 
