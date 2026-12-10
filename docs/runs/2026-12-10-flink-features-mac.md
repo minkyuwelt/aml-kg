@@ -46,12 +46,20 @@ docker logs aml-flink-taskmanager --tail 40
 | 03 잡이 읽은 뒤 멈춘 오프셋 | 30,280 / 30,047 / 30,893 / 31,441 (LAG 합 약 496만) |
 | TaskManager 종료 | exit 239, OOMKilled false, `OutOfMemoryError: Java heap space` |
 | 맥 Docker 메모리 | 15.6GB |
+| TaskManager 2560m으로 올린 뒤 | 03 잡 오프셋 약 62만×4까지 가고 멈춤, 29번 재시작 |
+| 03 잡 체크포인트 | 48번 중 41번 실패. 성공분 크기 70MB·158MB(2~4초) |
+| SeaweedFS | exit 137, OOMKilled true(mem_limit 512m), 재시작 정책 없음 |
+| Flink 로그 원인 줄 | `Connect to seaweedfs:8333 [seaweedfs/127.0.0.1] … Connection refused` |
 
-원인: 전에는 97%가 늦은 거래로 바로 버려져 창 상태가 거의 없었는데, 정렬 뒤에는 모든 행이 24시간 OVER 창 상태(힙)에 들어간다. `process.size 1536m`에서 힙은 약 430MB(관리 메모리 40%는 RocksDB 전용이라 놀고 있었다).
+원인 두 겹.
+1. 전에는 97%가 늦은 거래로 바로 버려져 창 상태가 거의 없었는데, 정렬 뒤에는 모든 행이 24시간 OVER 창 상태(힙)에 들어간다. `process.size 1536m`에서 힙은 약 430MB(관리 메모리 40%는 RocksDB 전용이라 놀고 있었다) → TaskManager 힙 부족.
+2. 힙을 올리자 03 잡이 10초마다 수십~수백 MB 상태 전체를 창고에 쓰고, 02 잡 Parquet까지 겹쳐 SeaweedFS(512m)가 메모리 한도로 죽음. 이후 체크포인트 쓰기·복원이 모두 실패해 재시작 반복. 죽은 컨테이너 이름은 Docker DNS가 맥 `/etc/hosts`의 `127.0.0.1 seaweedfs`로 넘겨 로그가 자기 자신 접속 거부로 보였다.
 
-조치(같은 PR): `process.size 2560m`, `managed.size 128m`(힙 약 1.5GB), `mem_limit 3g`, `restart: unless-stopped`. 대안인 RocksDB 상태 백엔드(상태를 힙 밖·디스크로)는 설정이 더 들고 느려 보류. 24시간 상태가 힙에 넉넉히 들어가지 않게 되면 그때 간다.
+근본 원인은 0주차(클라우드, 합성 2만 건) 때 잡은 메모리 한도를 508만 건·32GB 맥으로 옮기면서 다시 계산하지 않은 것. 잘못된 입력 순서가 실제 부하를 가려 어제까지는 드러나지 않았다.
 
-재실행 결과(TaskManager 재기동 뒤): 아래에 추가.
+조치(같은 PR, 한 번에 전체 재산정): TaskManager `process.size 3584m`·`managed 128m`(힙 약 2.4GB)·`mem_limit 4g`, SeaweedFS `2g`, Kafka `2g`, 상시 서비스 전부 `restart: unless-stopped`, 03 잡 체크포인트 간격 60초(`SET`, 창고 쓰기 1/6). 합계 약 11GB / 15.6GB. 대안인 RocksDB 상태 백엔드(증분 체크포인트, 상태를 힙 밖·디스크로)는 설정이 더 들어 보류. 상태가 힙에 안 들어가게 되면 그때 간다.
+
+재실행 결과(새 한도로 03 잡 처음부터): 아래에 추가.
 
 ## 판정
 워터마크 1시간은 **시간순 입력**이 전제. 입력을 정렬하는 쪽을 택했고(지연을 7일로 늘리면 창이 실시간이 아니게 됨), 맥에서 정렬 재생 뒤 smoke OK가 나와야 통과.

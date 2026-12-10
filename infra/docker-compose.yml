@@ -1,5 +1,7 @@
 # aml-kg 로컬 인프라. 프로필별로 켠다: make up P=stream
-# 서비스마다 mem_limit를 적는다 (CLAUDE.md 노트북 제약).
+# 서비스마다 mem_limit를 적는다. 합계 약 11GB(stream 약 7GB + Trino 4GB), 기준은 맥 Docker Desktop 15.6GB.
+# 데이터 규모가 바뀌면 다시 계산한다: 2026-12-10 정렬 재생 뒤 TaskManager 힙·SeaweedFS가 차례로 OOM(docs/runs).
+# 상시 서비스는 restart: unless-stopped(죽으면 다시 올라온다). init 컨테이너는 한 번만 돌므로 없다.
 name: aml-kg
 
 # Lakekeeper 두 서비스(migrate, serve)가 같은 값을 쓴다. 로컬 전용 값이라 .env에 두지 않는다.
@@ -41,7 +43,8 @@ services:
       KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
     volumes:
       - kafka-data:/var/lib/kafka/data
-    mem_limit: 1g
+    mem_limit: 2g
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 >/dev/null 2>&1"]
       interval: 10s
@@ -96,6 +99,7 @@ services:
       - ./flink/jobs:/jobs:ro
       - flink-jars:/jars:ro
     mem_limit: 1280m
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:8081/overview >/dev/null"]
       interval: 10s
@@ -111,19 +115,19 @@ services:
       flink-jobmanager:
         condition: service_healthy
     entrypoint: ["/bin/bash", "/init/start.sh", "taskmanager"]
-    # 힙 약 1.5GB: 03 잡의 24시간 OVER 창 상태가 힙(HashMap 백엔드)에 쌓인다. 1536m(힙 약 430MB)에서는
+    # 힙 약 2.4GB: 03 잡의 24시간 OVER 창 상태가 힙(HashMap 백엔드)에 쌓인다. 1536m(힙 약 430MB)에서는
     # 정렬된 tx.raw 전체를 넣자 OutOfMemoryError. managed는 RocksDB 전용이라 줄여 힙으로 돌린다.
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
         taskmanager.numberOfTaskSlots: 4
-        taskmanager.memory.process.size: 2560m
+        taskmanager.memory.process.size: 3584m
         taskmanager.memory.managed.size: 128m
     volumes:
       - ./flink:/init:ro
       - flink-jars:/jars:ro
-    mem_limit: 3g
-    restart: unless-stopped   # 죽으면 다시 올라오고 잡은 마지막 체크포인트에서 이어간다
+    mem_limit: 4g
+    restart: unless-stopped
     healthcheck:
       # 반장에 등록됐는지 확인
       test: ["CMD-SHELL", "curl -fs http://flink-jobmanager:8081/taskmanagers | grep -q '\"id\"'"]
@@ -148,7 +152,9 @@ services:
     volumes:
       - ./seaweedfs/iam.json:/etc/seaweedfs/iam.json:ro
       - seaweed-data:/data
-    mem_limit: 512m
+    # 03 잡 체크포인트(수십~수백 MB)와 02 잡 Parquet를 동시에 받는다. 512m에서는 OOM으로 죽었다.
+    mem_limit: 2g
+    restart: unless-stopped
     healthcheck:
       # 403도 "떠 있음". 연결 자체가 안 되면 curl이 실패한다.
       test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8333"]
@@ -169,6 +175,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     mem_limit: 256m
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lakekeeper"]
       interval: 5s
@@ -203,6 +210,7 @@ services:
       seaweedfs:
         condition: service_healthy
     mem_limit: 512m
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "/home/nonroot/lakekeeper", "healthcheck"]
       interval: 5s
@@ -234,6 +242,7 @@ services:
     volumes:
       - ./trino/lakekeeper.properties:/etc/trino/catalog/lakekeeper.properties:ro
       - ./trino/config.properties:/etc/trino/config.properties:ro
+    restart: unless-stopped
     mem_limit: 4g            # JVM 힙은 한도의 80%. 쿼리당 한도 2GB는 trino/config.properties
     healthcheck:
       test: ["CMD", "/usr/lib/trino/bin/health-check"]

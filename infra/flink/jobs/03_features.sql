@@ -6,6 +6,10 @@
 -- (Flink 지표 numLateRecordsDropped). 워터마크는 파티션 4개 중 가장 느린 것을 따르고, 창 결과는 워터마크가
 -- 그 행의 ts를 지나야 나온다. 그래서 마지막 거래들의 결과는 모든 파티션에 더 늦은 거래가 와야 나온다
 -- (scripts/features_smoke.py가 마감 거래를 파티션마다 보내는 이유). 02 잡과 다른 그룹(flink-features).
+-- 상태(24시간 창, HashMap 백엔드)는 체크포인트마다 전체가 창고에 쓰인다(수십~수백 MB). 공통 10초면 초당 15MB라
+-- SeaweedFS가 버티지 못해 60초로 늦춘다. Kafka 싱크는 바로 쓰므로 acct.features 지연에는 영향 없다.
+SET 'execution.checkpointing.interval' = '60s';
+
 CREATE TABLE tx_raw (
   tx_id             BIGINT,
   ts                TIMESTAMP(3),
