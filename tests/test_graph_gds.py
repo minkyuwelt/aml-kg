@@ -16,7 +16,7 @@ def test_where_fragment_goes_to_both_ends():
 
 def test_render_keeps_gds_config_braces():
     """설정 맵 중괄호가 자리표시자로 읽히면 KeyError(맥 첫 실행에서 난 버그)."""
-    for q in (gds.ESTIMATE, *gds.WRITE.values(), *gds.STREAM.values()):
+    for q in (gds.ESTIMATE, *gds.WRITE.values(), *gds.PREVIEW.values()):
         assert gds.render(q) == q
     assert "{where_a}" not in gds.render(gds.SUMMARY)
 

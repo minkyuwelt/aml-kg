@@ -2,7 +2,7 @@
 
 entities      은행·계좌·고객·특수주체·대표자(주체). 먼저 돌린다.
 transactions  거래 → (from)-[:SENT]->(to). 주체가 적재된 뒤.
-gds           Louvain·PageRank → Account.community·pagerank. 거래가 적재된 뒤. --sample은 쓰지 않음.
+gds           Louvain·PageRank → Account.community·pagerank. 거래 적재 뒤. --sample은 미리 보기.
 공통 옵션  --check  창고·Neo4j 접속, 행 수, 디스크 여유만(쓰지 않음)
           --limit N 앞 N건만 끝까지(검사 → MERGE → 끝 검증). 표본으로 전체 시간을 어림한다
           --resume  data/graph-<단계>.state의 다음 묶음부터
@@ -30,7 +30,7 @@ Limit = Annotated[int, typer.Option(help="앞 N건만(주체 수 또는 거래 �
 Check = Annotated[bool, typer.Option("--check", help="접속·행 수만 확인")]
 Resume = Annotated[bool, typer.Option("--resume", help="마지막 성공 묶음 다음부터")]
 Workers = Annotated[int, typer.Option(help="SHACL 검사 프로세스 수")]
-Sample = Annotated[bool, typer.Option("--sample", help="투영 + 짧은 계산 상위 5개만, 쓰지 않음")]
+Sample = Annotated[bool, typer.Option("--sample", help="투영 + 계산 결과 상위 5만 보기, 쓰지 않음")]
 CPUS = os.cpu_count() or 2
 
 
@@ -134,11 +134,12 @@ def gds_cmd(check_only: Check = False, sample: Sample = False) -> None:
         g = gds.project(driver)
     console.print(f"투영 {gds.GRAPH}: 계좌 {g['nodeCount']:,}, 계좌 쌍 {g['relationshipCount']:,}")
     if sample:
-        for prop, rows in gds.sample(driver).items():
-            top = {r["id"]: r["v"] for r in rows}
-            console.print(_table(f"{prop} 상위 5 (표본, 쓰지 않음)", top))
+        for title, rows in gds.sample(driver).items():
+            console.print(
+                _table(f"{title} (미리 보기, 쓰지 않음)", {r["id"]: r["v"] for r in rows})
+            )
         gds.drop(driver)
-        return console.print(f"표본 {time.time() - t0:,.1f}s")
+        return console.print(f"미리 보기 {time.time() - t0:,.1f}s")
     with console.status("Louvain → PageRank 쓰는 중"):
         gds.write(driver)
     gds.drop(driver)
