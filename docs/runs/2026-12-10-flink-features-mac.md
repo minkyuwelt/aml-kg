@@ -59,10 +59,27 @@ docker logs aml-flink-taskmanager --tail 40
 
 조치(같은 PR, 한 번에 전체 재산정): TaskManager `process.size 3584m`·`managed 128m`(힙 약 2.4GB)·`mem_limit 4g`, SeaweedFS `2g`, Kafka `2g`, 상시 서비스 전부 `restart: unless-stopped`, 03 잡 체크포인트 간격 60초(`SET`, 창고 쓰기 1/6). 합계 약 11GB / 15.6GB. 대안인 RocksDB 상태 백엔드(증분 체크포인트, 상태를 힙 밖·디스크로)는 설정이 더 들어 보류. 상태가 힙에 안 들어가게 되면 그때 간다.
 
-재실행 결과(새 한도로 03 잡 처음부터): 아래에 추가.
+### 재실행 결과 (새 한도, 03 잡 처음부터)
+
+```
+make up P=stream                       # 새 한도로 재생성, JobManager도 새로 떠 잡 재제출
+make flink-job J=02_tx_to_iceberg      # 124f4123…  (flink-iceberg 오프셋에서 이어 읽음)
+make flink-job J=03_features           # d5b2c064…  15:24:13 KST
+… --describe --group flink-features    # 15:25:15 LAG 0 ×4
+make features-count / make trino-sql Q="… 달러 다리 수 …" / make features-smoke / make tx-count
+```
+
+| 항목 | 값 |
+|---|---|
+| 03 잡 508만 건 처리 | 약 60초(첫 체크포인트에 LAG 0), 초당 8만 건대 |
+| acct.features 건수 | 3,774,523 (기대 = 달러 다리 3,774,531, 차이 12는 smoke 거래 몫) |
+| features-smoke | 5/5 OK (기준 2022-09-23) |
+| tx-count kafka / iceberg | 5,078,365 / 5,078,365 (508만 + smoke 거래 20건) |
+
+판정: **통과**. 정렬 재생 + 새 메모리 한도에서 창 결과가 전 구간 나온다. Flink REST의 소스 `read/write-records`는 새 소스 API에서 0으로 나오니 처리 여부는 features-count로 본다.
 
 ## 판정
-워터마크 1시간은 **시간순 입력**이 전제. 입력을 정렬하는 쪽을 택했고(지연을 7일로 늘리면 창이 실시간이 아니게 됨), 맥에서 정렬 재생 뒤 smoke OK가 나와야 통과.
+워터마크 1시간은 **시간순 입력**이 전제. 입력을 정렬하는 쪽을 택했고(지연을 7일로 늘리면 창이 실시간이 아니게 됨), 맥에서 정렬 재생 뒤 smoke OK → **통과**(위 재실행 결과).
 
 ## 메모
 - 워터마크 지연을 데이터로 정하려던 보류 항목이 이 측정으로 끝났다: 파일 순서로는 어떤 지연도 못 맞춘다.
