@@ -22,7 +22,7 @@ PROJECT = (
     + """
 OPTIONAL MATCH (a)-[s:SENT]->(b:Account) WHERE b.owner_kind <> 'system' {where_b}
 WITH a, b, sum(s.amount_paid) AS weight
-RETURN gds.graph.project($name, a, b, {{relationshipProperties: {{weight: weight}}}}) AS g"""
+RETURN gds.graph.project($name, a, b, {relationshipProperties: {weight: weight}}) AS g"""
 )
 CONFIG = "{writeProperty: $prop, relationshipWeightProperty: 'weight'}"
 WRITE = {
@@ -53,9 +53,13 @@ ESTIMATE = """CALL gds.graph.project.estimate('Account', 'SENT',
     {relationshipProperties: 'amount_paid'}) YIELD requiredMemory, nodeCount, relationshipCount"""
 
 
+def render(query: str, where: str = "") -> str:
+    """{where_a}/{where_b}만 채운다. str.format은 GDS 설정 맵의 중괄호까지 읽으므로 쓰지 않는다."""
+    return query.replace("{where_a}", where.format(n="a")).replace("{where_b}", where.format(n="b"))
+
+
 def _q(driver: Driver, query: str, where: str = "", **params) -> list[dict]:
-    text = query.format(where_a=where.format(n="a"), where_b=where.format(n="b"))
-    rows, _, _ = driver.execute_query(text, **params)
+    rows, _, _ = driver.execute_query(render(query, where), **params)
     return [r.data() for r in rows]
 
 
