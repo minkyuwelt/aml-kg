@@ -16,7 +16,7 @@ Kafka 4.3 · Flink SQL · Iceberg + Lakekeeper + SeaweedFS · Trino · FIBO/OWL/
 | 매칭 정답지 | 심은 변형만 | OpenSanctions Pairs 1차 + 변형 2차 | 심은 변형만으로는 실제보다 쉽게 나온다 |
 | 에이전트 내부 | 단계만 정의 | 근거 꾸러미·인용 출력 계약·자동 검사·반사실 점검 | arXiv 2604.19755 |
 | GNN | Multi-GNN 참고 | 귀납형 우선(GraphSAGE+), 해석 가능 특징 비교군 추가 | 새 계좌가 계속 들어옴(F4) |
-| UI | Streamlit | Next.js 콘솔 | 사용자 요청: 실무 도구 수준. interrupt → 승인 버튼 연결 |
+| UI | Streamlit | Next.js 콘솔 (1주차 Streamlit 점검 화면도 두지 않음) | 사용자 요청: 실무 도구 수준. interrupt → 승인 버튼 연결 |
 
 ## 결과·확인 방법
 PoC P1~P4 통과 기준은 `docs/tech-stack.md` 6절. 실패 시 백업은 5절.

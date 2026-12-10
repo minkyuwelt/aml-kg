@@ -272,7 +272,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 
 - **선정**: Next.js(App Router, TypeScript) + shadcn/ui + TanStack Table + Neo4j NVL + CopilotKit(AG-UI). 백엔드는 LangGraph를 AG-UI Python 어댑터로 노출. 화면은 세 칸: 왼쪽 경보 큐(구간 색·점수 정렬), 가운데 근거 그래프, 오른쪽 에이전트 패널(근거 꾸러미 → STR 초안 → **승인/수정/반려** 버튼).
 - **그래프 라이브러리 하위 결정**: NVL 1안(Neo4j 결과를 거의 그대로 그림). 레이아웃·스타일을 더 만지려면 Cytoscape.js(오픈소스 중 기능 최다). ReGraph·KeyLines·yFiles는 실제 AML 도구가 쓰는 상용 라이브러리라 문서 비교군으로만.
-- **Streamlit이 나았을 조건**: 화면이 평가 결과 확인용이면. 그래서 1주차 내부 점검 화면은 Streamlit으로 10분에 만들고, 콘솔은 2~3주차에 Next.js로 만든다.
+- **Streamlit이 나았을 조건**: 화면이 평가 결과 확인용이면. 1주차 내부 점검 화면을 Streamlit으로 두려 했으나 **만들지 않는다**(2026-12-10): 탐지가 돌기 전엔 보여 줄 경보·그래프가 없고, 핵심 학습 대상에서 뺀 기술에 버리는 코드를 쓰는 셈이다. 내부 점검은 `make features-smoke`·`features-count`·`tx-count`와 Trino 쿼리로 한다. 콘솔은 2~3주차에 Next.js로.
 - **확인 필요**: CopilotKit 문서 중 FastAPI 경로에서는 interrupt 미지원이라는 페이지가 있다. LangGraph Server(또는 `langgraph dev`) 경로를 쓰고 PoC에서 interrupt 전달을 먼저 확인한다.
 - **컷 라인**: AG-UI 연결이 막히면 승인 버튼은 REST 한 개(`POST /alerts/{id}/approve`)로 내리고, 에이전트 결과는 폴링으로 보여 준다. 콘솔 자체는 지킨다.
 
@@ -349,7 +349,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 - ✱ 탐지 3종 평가: XGBoost / GARG식 특징 / (GNN은 3주차) — 채택 규칙과 평가 지표 고정. **주 표는 패턴별 사건 적중률@경보 예산**(ADR 0009, `eval/split.py`·`eval/hit_rate.py`)
 - 세 구간 경계 결정(🟢 놓친 세탁 0), 근거 한 줄, 5% 재검토 큐
 - ✱ 매칭 캐스케이드 4열 비교표
-- ✱ Next.js 콘솔 1차: 경보 큐 표 + NVL 근거 그래프 (승인 패널은 3주차). 1주차 내부 점검은 Streamlit 10분 화면
+- ✱ Next.js 콘솔 1차: 경보 큐 표 + NVL 근거 그래프 (승인 패널은 3주차). 1주차 내부 점검 화면은 만들지 않고 make 타깃·Trino 쿼리로 대신(결정 14)
 - ✱ PoC P4(2주차 초): `langgraph dev` + AG-UI 어댑터 + CopilotKit에서 interrupt 신호가 화면에 도착하는지 확인
 
 ### 3주차 GNN·에이전트
