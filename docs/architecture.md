@@ -200,7 +200,7 @@ console/     10 Next.js
 
 | 단계 | 상태 |
 |---|---|
-| 1 재생 | Kafka 송수신 점검만 (`scripts/kafka_smoke.py`). 재생기 미구현 |
+| 1 재생 | 재생기 `aml-replay`: CSV 전체를 Timestamp로 정렬해 tx.raw로(맥 508만 건 207초), `--check`/`--limit`/`--resume` (`src/aml_kg/replay/`, `docs/runs/2026-12-10-flink-features-mac.md`) |
 | 2 원본 보관 | Flink → Iceberg `aml.transactions` 11열, 체크포인트 복구 확인 (`infra/flink/jobs/02_tx_to_iceberg.sql`, `docs/runs/2026-12-08-flink-iceberg-trino-cloud.md`). Trino 조회 가능 |
-| 3 시간 창 특징 | Flink → Kafka `acct.features` 4열, 기대값 점검·TaskManager 재시작 복구 확인 (`infra/flink/jobs/03_features.sql`, `docs/runs/2026-12-10-flink-features-cloud.md`) |
+| 3 시간 창 특징 | Flink → Kafka `acct.features` 4열, 기대값 점검·TaskManager 재시작 복구 확인, 맥 508만 건 약 60초 (`infra/flink/jobs/03_features.sql`, `docs/runs/2026-12-10-flink-features-mac.md`) |
 | 4~10 | 미구현 |
