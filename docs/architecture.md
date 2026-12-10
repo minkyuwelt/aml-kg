@@ -106,11 +106,20 @@ flowchart LR
 ```
 은행 코드는 원본 보존을 위해 문자열(앞 0이 1~2개 붙어 있음. 계좌 키를 만들 때는 뗀다, 5.2 `accounts`). 금액은 DECIMAL(18,2). `channel`은 CSV `Payment Format` 7가지 그대로. **세탁 라벨은 없다.**
 
-`acct.features` (키: `account`) — Flink가 거래마다 갱신해 내보냄
+`acct.features` (키: `account`) — Flink 03 잡(`infra/flink/jobs/03_features.sql`)이 거래마다 내보냄. 거래 한 건 = 보낸 계좌·받은 계좌 각 한 줄
 ```json
-{"account": "A", "window_end": "2026-12-03T14:02:00Z",
- "cnt_24h": 7, "sum_24h": 41200.0, "cnt_under_threshold_24h": 3, "rapid_out_ratio_2h": 0.98}
+{"account": "A", "window_end": "2022-09-03T14:02:00",
+ "cnt_24h": 7, "sum_24h": 41200.00, "cnt_under_threshold_24h": 3, "rapid_out_ratio_2h": 0.98}
 ```
+창은 거래 시각(`ts`, 이벤트 시간) 기준 OVER 창("이 거래 앞 N시간"). `window_end` = 그 거래의 `ts`. 달러(`US Dollar`) 거래만 센다(통화를 섞지 않기 위해, 환율 변환은 범위 밖).
+
+| 열 | 뜻 |
+|---|---|
+| `cnt_24h`, `sum_24h` | 24시간 안에 이 계좌가 **보낸** 건수·금액 합(`amount_paid`) |
+| `cnt_under_threshold_24h` | 그중 9,000 ≤ 금액 < 10,000인 건수(신고 기준 1만 바로 아래로 쪼개기) |
+| `rapid_out_ratio_2h` | 2시간 안에 보낸 금액 ÷ (보낸 + 받은 금액). 1에 가까우면 받자마자 내보내는 경유 계좌. 둘 다 0이면 0 |
+
+워터마크는 `ts - 1시간`: 그보다 옛 거래가 뒤늦게 오면 창 계산에서 빠진다. 마지막 거래들의 결과는 모든 파티션에 더 늦은 거래가 와야 나온다(`scripts/features_smoke.py`).
 
 ### 5.2 Iceberg 테이블 (카탈로그 `lakekeeper`, 네임스페이스 `aml`)
 
@@ -193,4 +202,5 @@ console/     10 Next.js
 |---|---|
 | 1 재생 | Kafka 송수신 점검만 (`scripts/kafka_smoke.py`). 재생기 미구현 |
 | 2 원본 보관 | Flink → Iceberg `aml.transactions` 11열, 체크포인트 복구 확인 (`infra/flink/jobs/02_tx_to_iceberg.sql`, `docs/runs/2026-12-08-flink-iceberg-trino-cloud.md`). Trino 조회 가능 |
-| 3~10 | 미구현 |
+| 3 시간 창 특징 | Flink → Kafka `acct.features` 4열, 기대값 점검·TaskManager 재시작 복구 확인 (`infra/flink/jobs/03_features.sql`, `docs/runs/2026-12-10-flink-features-cloud.md`) |
+| 4~10 | 미구현 |

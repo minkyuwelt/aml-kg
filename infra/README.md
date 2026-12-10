@@ -51,11 +51,13 @@
 6. `make flink-job J=02_tx_to_iceberg` → `Job ID: …`. `make flink-jobs`에 `(RUNNING)`. Lakekeeper에 `aml.transactions`(11열)가 생긴다.
 7. `make up P=query` → `make ps`에 trino `healthy`. `make kafka-smoke` 3번 → 15초쯤 기다린 뒤 `make tx-count` → `kafka N` = `iceberg N`.
 8. `make flink-restart-tm` → 잡이 마지막 체크포인트에서 스스로 이어간다(`make flink-jobs`에 `(RUNNING)`). `make kafka-smoke` 한 번 → `make tx-count` 둘 다 N+1. 중복 확인: `make trino-sql Q="select count(*) - count(distinct tx_id) from transactions"` → `0`.
+9. `make flink-job J=03_features` → `Job ID: …`. `make features-smoke` → 표 5줄 전부 기대값과 같고 `OK`. 두 번 돌려도 OK(시각을 매번 뒤로 잡는다).
 
 ### 알아둘 것
 
 - Iceberg 커밋은 체크포인트 때만(10초) 일어난다. 그 전에는 Parquet 파일만 생기고 Trino에는 안 보인다.
-- 잡은 Flink를 내리면 사라진다(HA 없음). `make up` 뒤 6번을 다시 한다. 02 잡은 Kafka 그룹 오프셋(`flink-iceberg`, 체크포인트 때 커밋)에서 이어 읽어 중복이 안 생긴다.
+- 잡은 Flink를 내리면 사라진다(HA 없음). `make up` 뒤 6번·9번을 다시 한다. 같은 잡을 두 번 제출하면 둘 다 돌아 acct.features에 중복이 생긴다(`make flink-jobs`로 확인, `bin/flink cancel <id>`). 02 잡은 Kafka 그룹 오프셋(`flink-iceberg`, 체크포인트 때 커밋)에서 이어 읽어 중복이 안 생긴다.
+- 03 잡의 창 결과는 워터마크(가장 늦은 ts - 1시간, 파티션 4개 중 가장 느린 것)가 그 거래의 ts를 지나야 나온다. 재생이 끝난 뒤 마지막 1시간쯤의 특징은 다음 거래가 올 때까지 안 나온다.
 - 체크포인트 실패로 잡이 재시도하면 커밋 안 된 Parquet 파일이 창고에 남을 수 있다(고아 파일). 테이블 건수에는 영향 없고, 정리는 나중에 Trino `remove_orphan_files`.
 - Flink DDL은 숨은 파티션(`days(ts)`, Trino 표기 `day(ts)`)을 못 만든다. 테이블이 생긴 뒤 `make partition` 한 번(파티션 설정 + 기존 파일 날짜별 재작성, 508만 건 1~2분). **돌고 있는 잡은 옛 규격으로 계속 쓰므로** 그 뒤 `bin/flink cancel <id>`와 6번(재제출)을 한다. `make partitions`로 날짜별 건수(합 = `make tx-count`)를 확인한다(`docs/runs/2026-12-08-partition-days-cloud.md`).
 - `make tx-count`의 `kafka`는 토픽의 모든 메시지 수, `iceberg`는 계약에 맞는 행 수다. 계약에 안 맞는 메시지(필드 누락·타입 불일치)는 잡을 멈추지 않고 버려지므로 그만큼 차이가 난다.
