@@ -1,0 +1,102 @@
+"""GDS(Graph Data Science)로 계좌 그래프의 커뮤니티(Louvain)·중심성(PageRank)을 Account 속성으로.
+
+흐름: 투영(project, 메모리 복사본) → 알고리즘 write → 투영 drop. 투영은 특수주체 계좌
+(owner_kind = system)를 빼고, 계좌 쌍 사이 SENT를 하나로 합쳐 amount_paid 합을 가중치(weight)로
+둔다(architecture 5.3).
+`where`는 테스트용 추가 조건, `{n}` 자리에 노드 변수가 들어간다(예: "AND {n}.id STARTS WITH 'T-'").
+"""
+
+import logging
+
+from neo4j import Driver
+
+# 속성이 아직 없을 때 count(a.community)가 내는 "property key does not exist" 경고를 끈다.
+logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)
+
+GRAPH = "aml_accounts"
+PROPERTIES = ("community", "pagerank")
+
+ACCOUNTS = "MATCH (a:Account) WHERE a.owner_kind <> 'system' {where_a}"
+PROJECT = (
+    ACCOUNTS
+    + """
+OPTIONAL MATCH (a)-[s:SENT]->(b:Account) WHERE b.owner_kind <> 'system' {where_b}
+WITH a, b, sum(s.amount_paid) AS weight
+RETURN gds.graph.project($name, a, b, {{relationshipProperties: {{weight: weight}}}}) AS g"""
+)
+CONFIG = "{writeProperty: $prop, relationshipWeightProperty: 'weight'}"
+WRITE = {
+    "community": f"CALL gds.louvain.write($name, {CONFIG}) YIELD communityCount AS n",
+    "pagerank": f"CALL gds.pageRank.write($name, {CONFIG}) YIELD ranIterations AS n",
+}
+# 표본: 같은 투영에서 짧게 돌리고 쓰지 않는다(Louvain 1단계, PageRank 1회).
+STREAM = {
+    "community": "CALL gds.louvain.stream($name, {relationshipWeightProperty: 'weight',"
+    " maxLevels: 1})"
+    " YIELD nodeId, communityId AS v",
+    "pagerank": "CALL gds.pageRank.stream($name, {relationshipWeightProperty: 'weight',"
+    " maxIterations: 1})"
+    " YIELD nodeId, score AS v",
+}
+TOP = " RETURN gds.util.asNode(nodeId).id AS id, v ORDER BY v DESC LIMIT 5"
+SUMMARY = (
+    ACCOUNTS
+    + """
+RETURN count(*) AS accounts, count(a.community) AS community,
+       count(a.pagerank) AS pagerank, count(DISTINCT a.community) AS communities"""
+)
+BIGGEST = (
+    ACCOUNTS + " AND a.community IS NOT NULL"
+    " RETURN a.community AS c, count(*) AS n ORDER BY n DESC LIMIT 1"
+)
+ESTIMATE = """CALL gds.graph.project.estimate('Account', 'SENT',
+    {relationshipProperties: 'amount_paid'}) YIELD requiredMemory, nodeCount, relationshipCount"""
+
+
+def _q(driver: Driver, query: str, where: str = "", **params) -> list[dict]:
+    text = query.format(where_a=where.format(n="a"), where_b=where.format(n="b"))
+    rows, _, _ = driver.execute_query(text, **params)
+    return [r.data() for r in rows]
+
+
+def check(driver: Driver) -> dict:
+    """GDS 버전, 투영 메모리 상한(쌍으로 합치기 전 기준), 대상 계좌·SENT 수. 쓰지 않는다."""
+    out = {"gds": _q(driver, "RETURN gds.version() AS v")[0]["v"]}
+    est = _q(driver, ESTIMATE)[0]
+    out["투영 메모리 상한(합치기 전)"] = est["requiredMemory"]
+    out["Account 전체 / SENT 전체"] = f"{est['nodeCount']:,} / {est['relationshipCount']:,}"
+    out["투영에 남는 계좌(비 system)"] = _q(driver, SUMMARY)[0]["accounts"]
+    return out
+
+
+def project(driver: Driver, name: str = GRAPH, where: str = "") -> dict:
+    """투영을 (있으면 지우고) 새로 만든다. nodeCount·relationshipCount(쌍 수)를 돌려준다."""
+    drop(driver, name)
+    return _q(driver, PROJECT, where, name=name)[0]["g"]
+
+
+def drop(driver: Driver, name: str = GRAPH) -> None:
+    driver.execute_query("CALL gds.graph.drop($name, false)", name=name)
+
+
+def write(driver: Driver, name: str = GRAPH) -> dict[str, int]:
+    """Louvain → community, PageRank → pagerank. 다시 돌리면 덮어쓴다(멱등)."""
+    return {p: _q(driver, WRITE[p], name=name, prop=p)[0]["n"] for p in PROPERTIES}
+
+
+def sample(driver: Driver, name: str = GRAPH) -> dict[str, list[dict]]:
+    """속성별 상위 5개(id, 값). 쓰지 않는다."""
+    return {p: _q(driver, STREAM[p] + TOP, name=name) for p in PROPERTIES}
+
+
+def summary(driver: Driver, where: str = "") -> dict:
+    """끝 검증 재료: 대상 계좌 수, 속성이 있는 계좌 수, 커뮤니티 수, 가장 큰 커뮤니티."""
+    out = _q(driver, SUMMARY, where)[0]
+    big = _q(driver, BIGGEST, where)
+    out["biggest"] = big[0]["n"] if big else 0
+    return out
+
+
+def passed(s: dict) -> bool:
+    """비 system 계좌 전부에 두 속성이 있어야 통과. 계좌 0개는 통과가 아니다."""
+    return s["accounts"] == s["community"] == s["pagerank"] > 0

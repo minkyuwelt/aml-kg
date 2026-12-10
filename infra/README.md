@@ -73,6 +73,9 @@
 8. `make graph-tx-sample` → 거래 10만 건(묶음 10개)을 끝까지. `SENT` 행 `OK`, `통과`. **SENT가 없는 상태에서** 돌린다(이미 적재된 뒤 표본을 돌리면 Neo4j 수 > 기대로 `미달`이 나오지만 데이터는 정상).
 9. `make graph-tx` → 묶음 508개, 맥 약 8분(`docs/runs/2026-12-10-graph-transactions-cloud.md`). 끊겼으면 `make graph-tx R=--resume`. 두 번 돌려도 수가 같다(tx_id로 MERGE). 끝 검증 `SENT` = 고유 tx_id 수 − 위반 거래 수(`통과`).
 10. 위반이 있으면 `make trino-sql Q="select stage, rule, count(*) from graph_errors group by 1, 2"`(query 프로필 다시 켠 뒤). 거래 위반은 대부분 규칙 9(from/to가 적재된 계좌가 아님). 거래 은행 코드의 앞 0은 적재기가 떼서 계좌 id(`BankID:번호`)와 맞춘다. 위반이 거래 수의 몇 배로 나오고 SENT가 0이면 이 규칙이 깨진 것이다(끝 검증도 기대 0은 `미달`로 본다).
+11. `make gds-check` → `gds 2.13.7`, 투영 메모리 상한(SENT를 쌍으로 합치기 전 기준이라 실제는 더 작다), 대상 계좌 수(비 system). `OK`. 상한이 힙 2g에 가까우면 compose의 `NEO4J_server_memory_heap_max__size`를 올린 뒤 `make up P=graph`.
+12. `make gds-sample` → 투영(계좌 수·계좌 쌍 수) + `community`·`pagerank` 상위 5개 표 두 개. 속성은 쓰지 않는다.
+13. `make gds` → Louvain·PageRank를 쓰고 끝 검증: `대상 계좌 = community 있음 = pagerank 있음`, `통과`. 다시 돌리면 덮어쓴다. **거래를 다시 적재했으면 이것도 다시 돌린다.**
 
 ### 알아둘 것
 
