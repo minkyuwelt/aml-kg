@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     lakekeeper_uri: str = "http://localhost:8181/catalog"  # 컨테이너 안이면 lakekeeper:8181
     warehouse: str = "warehouse"
     llm_base_url: str = "http://localhost:8090/v1"  # llama-server(맥, Docker 밖). 로컬 고정
-    neo4j_uri: str = "bolt://localhost:7687"  # graph 프로필. 컨테이너 안이면 neo4j:7687
+    neo4j_uri: str = "bolt://localhost:7688"  # 맥 포트 7688. 컨테이너 안이면 neo4j:7687
     neo4j_user: str = "neo4j"
     neo4j_password: str = "aml-local-only"  # compose NEO4J_AUTH와 같은 값. 로컬 전용, 비밀 아님
 

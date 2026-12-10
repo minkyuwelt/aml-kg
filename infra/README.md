@@ -35,7 +35,7 @@
 
 | 서비스 | 상태 | 비고 |
 |---|---|---|
-| neo4j | ✅ | `neo4j:5.26.17-community` + GDS 플러그인(시작 때 내려받음, 인터넷 필요). 힙 2g + 페이지 캐시 2g, 한도 4.5g. 브라우저 `http://localhost:7474`(neo4j / `aml-local-only`), 드라이버 `bolt://localhost:7687`. 데이터는 볼륨 `neo4j-data` |
+| neo4j | ✅ | `neo4j:5.26.17-community` + GDS 플러그인(시작 때 내려받음, 인터넷 필요). 힙 2g + 페이지 캐시 2g, 한도 4.5g. 브라우저 `http://localhost:7475`(neo4j / `aml-local-only`), 드라이버 `bolt://localhost:7688`. 데이터는 볼륨 `neo4j-data` |
 
 ## 포트 (맥 호스트)
 
@@ -46,8 +46,8 @@
 | 8181 | lakekeeper REST + UI |
 | 8333 | seaweedfs S3 API |
 | 8080 | trino (SQL + 웹 UI) |
-| 7474 | neo4j 브라우저 |
-| 7687 | neo4j bolt(드라이버) |
+| 7475 | neo4j 브라우저(컨테이너 안 7474) |
+| 7688 | neo4j bolt(드라이버, 컨테이너 안 7687) |
 
 ## 점검 순서
 
