@@ -8,10 +8,17 @@ WHERE = "AND {n}.id STARTS WITH 'T-'"
 
 
 def test_where_fragment_goes_to_both_ends():
-    text = gds.PROJECT.format(where_a=WHERE.format(n="a"), where_b=WHERE.format(n="b"))
+    text = gds.render(gds.PROJECT, WHERE)
     assert "a.owner_kind <> 'system' AND a.id STARTS WITH 'T-'" in text
     assert "b.owner_kind <> 'system' AND b.id STARTS WITH 'T-'" in text
-    assert "{relationshipProperties: {weight: weight}}" in text  # 이중 중괄호가 풀렸다
+    assert "{relationshipProperties: {weight: weight}}" in text
+
+
+def test_render_keeps_gds_config_braces():
+    """설정 맵 중괄호가 자리표시자로 읽히면 KeyError(맥 첫 실행에서 난 버그)."""
+    for q in (gds.ESTIMATE, *gds.WRITE.values(), *gds.STREAM.values()):
+        assert gds.render(q) == q
+    assert "{where_a}" not in gds.render(gds.SUMMARY)
 
 
 def test_passed_requires_every_account_to_have_both_properties():
