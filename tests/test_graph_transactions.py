@@ -42,6 +42,13 @@ def test_unknown_account_and_bad_channel_hit_rule_9() -> None:
     assert {e["stage"] for e in found} == {"transactions"}
 
 
+def test_bank_code_leading_zeros_are_stripped() -> None:
+    row = transactions._with_ids(
+        {"from_bank": "010", "from_account": "A1", "to_bank": "0021", "to_account": "A2"}
+    )
+    assert (row["from_id"], row["to_id"]) == ("10:A1", "21:A2")
+
+
 def test_expected_subtracts_violating_transactions() -> None:
     batches = [TxBatch(0, [tx(1), tx(2), tx(3), tx(3)])]  # 3이 두 번 와도 SENT는 하나
     errors = pa.Table.from_pylist(
