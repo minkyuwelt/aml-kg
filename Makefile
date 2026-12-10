@@ -5,9 +5,12 @@ COMPOSE := docker compose -f infra/docker-compose.yml
 ALL := --profile stream --profile query --profile graph --profile console
 CSV ?= data/raw/ibm-aml/HI-Small_Trans.csv
 ACCOUNTS ?= data/raw/ibm-aml/HI-Small_accounts.csv
+SANCTIONS ?= data/raw/opensanctions/sanctions.ftm.json
+PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
+SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split kyc-check kyc kyc-count
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -86,6 +89,24 @@ kyc-count: ## kyc 표 점검. 마지막 줄(거래 계좌 / accounts에 있는 �
 	@echo "persons          $$($(MAKE) -s trino-sql Q='select count(*) from kyc_persons')"
 	@echo "system_entities  $$($(MAKE) -s trino-sql Q='select count(*) from kyc_system_entities')"
 	@echo "tx accounts / in accounts  $$(docker exec -i aml-trino trino --catalog lakekeeper --schema aml --output-format TSV < infra/trino/kyc_join.sql)"
+
+sanctions-check: ## 제재 적재기: 명단 앞 1만 줄·Pairs 앞 1,000쌍만 읽어 확인 (쓰지 않음)
+	uv run aml-sanctions load $(SANCTIONS) $(PAIRS) --snapshot $(SNAPSHOT) --check
+
+sanctions: ## 제재 적재기: aml.sanctions·sanction_names, eval.sanction_pairs 덮어쓰기 (몇 분)
+	uv run aml-sanctions load $(SANCTIONS) $(PAIRS) --snapshot $(SNAPSHOT)
+
+plant-check: ## 심은 변형: 고객 5명의 전·후 이름 미리보기 (쓰지 않음)
+	uv run aml-sanctions plant --check
+
+plant: ## 심은 변형: kyc_customers 300명 이름 교체 + eval.planted_matches. make kyc 뒤에
+	uv run aml-sanctions plant
+
+sanctions-count: ## 제재 표 점검: 세 표 건수와 심은 고객 이름이 실제로 바뀌었는지 (같아야 정상)
+	@echo "sanctions        $$($(MAKE) -s trino-sql Q='select count(*) from sanctions')"
+	@echo "sanction_names   $$($(MAKE) -s trino-sql Q='select count(*) from sanction_names')"
+	@echo "sanction_pairs   $$($(MAKE) -s trino-sql Q='select count(*) from eval.sanction_pairs')"
+	@echo "planted / applied  $$(docker exec -i aml-trino trino --catalog lakekeeper --schema aml --output-format TSV < infra/trino/planted_check.sql)"
 
 ontology-check: ## 온톨로지·SHACL 규칙 테스트만 (문법, 5.3 표 일치, 합성 표본 통과/위반)
 	uv run --extra graph pytest -q tests/test_ontology.py

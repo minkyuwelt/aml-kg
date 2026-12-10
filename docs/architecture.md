@@ -59,9 +59,9 @@ flowchart LR
 | 데이터 | 출처·라이선스 | 모양 | 역할 |
 |---|---|---|---|
 | IBM AML HI-Small | Kaggle, CDLA-Sharing-1.0 | 거래 약 508만 건(11열), 계좌→주체 약 52만 행, 세탁 사건 370개. 자세히 `docs/data/ibm-aml-hi-small.md` | 유일한 거래 원천. 합성이며 정답 라벨 있음 |
-| 합성 KYC | 우리가 생성 | accounts의 주체(Entity)에 이름·생년·국적·대표자를 덧붙임 | IBM 데이터에 없는 "사람" 정보. 일부 이름은 제재 명단 변형을 심음 |
-| OpenSanctions | CC BY-NC 4.0 | 제재 대상 인물·단체 | 매칭 대상 명단 |
-| OpenSanctions Pairs | CC BY-NC 4.0 | "두 기록이 같은 실체인가" 사람 정답 쌍 | 매칭 정확도의 1차 정답지 |
+| 합성 KYC | 우리가 생성 | accounts의 주체(Entity)에 이름·생년·국적·대표자를 덧붙임 | IBM 데이터에 없는 "사람" 정보. 고객 300명 이름에 제재 명단 변형을 심음(`make plant`) |
+| OpenSanctions | CC BY-NC 4.0 | 제재 대상 인물·단체. 자세히 `docs/data/opensanctions.md` | 매칭 대상 명단 |
+| OpenSanctions Pairs | CC BY-NC 4.0 | "두 기록이 같은 실체인가" 사람 정답 쌍 755,540개 | 매칭 정확도의 1차 정답지 |
 | FIBO 일부 | MIT | 금융 용어 정의(온톨로지) | 그래프 스키마와 SHACL 규칙의 용어 출처 |
 
 ## 3. 데이터가 머무는 곳 세 군데
@@ -121,6 +121,8 @@ flowchart LR
 | `kyc_customers` | `entity_id` | — | 합성(Faker, 시드 = entity_id): 고객 4종의 이름·생년·국적. `make kyc` |
 | `kyc_persons` | `person_id` | — | 합성: 법인 대표자 1명, `represents` = entity_id |
 | `kyc_system_entities` | `entity_id` | — | country·direct 주체. 원본 이름, 합성 없음(ADR 0008) |
+| `sanctions` | `entity_id` | — | OpenSanctions `sanctions` 데이터셋의 Person·Company·Organization(target만). caption·생년·국적 첫 값·snapshot. `make sanctions` |
+| `sanction_names` | `(entity_id, name)` | — | 엔티티의 이름 1개 1행, kind = name/alias/weakAlias. 매칭은 이 표에 |
 | `alerts` | `(account, alert_date)` | `alert_date` | 점수, 구간, 근거 ID 목록, 사용한 스냅샷 ID (ADR 0007) |
 | `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
 
@@ -130,6 +132,8 @@ flowchart LR
 |---|---|---|
 | `tx_labels` | `tx_id` | `is_laundering`, 속한 `pattern_id` |
 | `patterns` | `pattern_id` | 패턴 종류(8종), 거래 수, 시작·끝 시각 |
+| `sanction_pairs` | `pair_id` | OpenSanctions Pairs 755,540쌍: 양쪽 엔티티(id·schema·이름 목록·생년·국적)와 `judgement`. 매칭 1차 정답지 |
+| `planted_matches` | `customer_id` | 심은 변형 정답: 어느 고객 이름이 어느 제재 엔티티의 어떤 변형(typo/swap/squash)인지. `make plant` |
 
 ### 5.3 그래프 스키마 (Neo4j)
 
@@ -172,6 +176,7 @@ src/aml_kg/
   replay/    1  CSV → Kafka
   lake/      2  pyiceberg 읽기·쓰기 (Flink SQL 파일은 infra/flink/jobs)
   kyc/       2  accounts 적재, 합성 KYC
+  sanctions/ 2  OpenSanctions 명단·Pairs 적재, 심은 변형
   graph/     4·5 온톨로지(ttl), SHACL, 적재기, GDS 호출
   match/     6  Splink 설정, LLM 판정
   detect/    7·8 특징 결합, 모델, 구간 경계
