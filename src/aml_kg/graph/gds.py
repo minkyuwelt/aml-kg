@@ -29,16 +29,15 @@ WRITE = {
     "community": f"CALL gds.louvain.write($name, {CONFIG}) YIELD communityCount AS n",
     "pagerank": f"CALL gds.pageRank.write($name, {CONFIG}) YIELD ranIterations AS n",
 }
-# 표본: 같은 투영에서 짧게 돌리고 쓰지 않는다(Louvain 1단계, PageRank 1회).
-STREAM = {
-    "community": "CALL gds.louvain.stream($name, {relationshipWeightProperty: 'weight',"
-    " maxLevels: 1})"
-    " YIELD nodeId, communityId AS v",
-    "pagerank": "CALL gds.pageRank.stream($name, {relationshipWeightProperty: 'weight',"
-    " maxIterations: 1})"
-    " YIELD nodeId, score AS v",
+# 미리 보기(--sample): 같은 투영에서 본 알고리즘을 stream으로 돌려 상위 5만 보고 쓰지 않는다.
+WEIGHTED = "{relationshipWeightProperty: 'weight'}"
+PREVIEW = {
+    "크기 상위 커뮤니티(번호: 계좌 수)": f"CALL gds.louvain.stream($name, {WEIGHTED})"
+    " YIELD communityId RETURN toString(communityId) AS id, count(*) AS v",
+    "PageRank 상위 계좌": f"CALL gds.pageRank.stream($name, {WEIGHTED})"
+    " YIELD nodeId, score RETURN gds.util.asNode(nodeId).id AS id, score AS v",
 }
-TOP = " RETURN gds.util.asNode(nodeId).id AS id, v ORDER BY v DESC LIMIT 5"
+TOP = " ORDER BY v DESC LIMIT 5"
 SUMMARY = (
     ACCOUNTS
     + """
@@ -89,8 +88,8 @@ def write(driver: Driver, name: str = GRAPH) -> dict[str, int]:
 
 
 def sample(driver: Driver, name: str = GRAPH) -> dict[str, list[dict]]:
-    """속성별 상위 5개(id, 값). 쓰지 않는다."""
-    return {p: _q(driver, STREAM[p] + TOP, name=name) for p in PROPERTIES}
+    """표 제목 → 상위 5행(id, v). 쓰지 않는다."""
+    return {title: _q(driver, q + TOP, name=name) for title, q in PREVIEW.items()}
 
 
 def summary(driver: Driver, where: str = "") -> dict:

@@ -138,7 +138,7 @@ graph-tx: ## 거래 적재기 본 실행: 508만 건 → SENT 관계. 끊겼으�
 gds-check: ## GDS 사전 점검: 플러그인 버전·투영 메모리 상한·대상 계좌 수 (쓰지 않음)
 	uv run --extra graph aml-graph gds --check
 
-gds-sample: ## GDS 표본: 투영을 만들고 Louvain 1단계·PageRank 1회 상위 5개만 (쓰지 않음)
+gds-sample: ## GDS 미리 보기: 투영 + 크기 상위 5 커뮤니티·PageRank 상위 5 계좌 (쓰지 않음, 맥 약 10초)
 	uv run --extra graph aml-graph gds --sample
 
 gds: ## GDS 본 실행: Louvain → Account.community, PageRank → Account.pagerank. 거래 적재 뒤
