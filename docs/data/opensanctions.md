@@ -8,6 +8,7 @@
 - 크기: 엔티티 311,889건, `entities.ftm.json` 391MB(`docs/runs/2026-12-10-opensanctions-mac.md`).
 - 형식: FollowTheMoney(FtM). 한 줄에 엔티티 하나, `schema`(Person·Company·Organization·Vessel·Address…), `properties`는 **값이 전부 리스트**(이름 여러 개, 생년 후보 여러 개). 여러 정부 명단의 같은 사람을 하나로 묶은 것이라 그렇다.
 - 우리가 남기는 것: `target: true`이고 schema가 Person·Company·Organization인 것만. 선박·주소 같은 부속 엔티티는 뺀다.
+- 맥 적재 결과: target 엔티티 61,802(Person 41,373 / Organization 17,839 / Company 2,590), 이름 287,625, 17.5초(`docs/runs/2026-12-10-opensanctions-mac.md`).
 - 두 표로 편다: `aml.sanctions`(엔티티 1행, 첫 생년·첫 국적) + `aml.sanction_names`(이름 1개 1행, kind = name/alias/weakAlias, caption 포함). **매칭은 이름 표에** 하고 결과는 엔티티로 모은다. 어느 이름 하나라도 닮으면 그 엔티티가 후보다.
 
 ## 2. 정답지 1: OpenSanctions Pairs
