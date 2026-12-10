@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -61,6 +61,12 @@ flink-jobs: ## 돌고 있는 Flink 잡 목록
 
 flink-restart-tm: ## 작업자만 재시작 (체크포인트 복구 시험: 잡이 마지막 체크포인트에서 이어가야 함)
 	$(COMPOSE) restart flink-taskmanager
+
+features-smoke: ## 03 잡 점검: 알려진 거래 7건을 보내고 acct.features 5줄이 기대값과 같은지 (OK가 정상)
+	uv run python scripts/features_smoke.py
+
+features-count: ## acct.features 메시지 총수 (tx.raw의 달러 거래 쪽 수와 비슷해야 함)
+	@docker exec aml-kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server kafka:9092 --topic acct.features | awk -F: '{s+=$$3} END {print s}'
 
 replay-check: ## 재생기: CSV 형식만 확인 (보내지 않음). 예: make replay-check CSV=경로
 	uv run aml-replay $(CSV) --check

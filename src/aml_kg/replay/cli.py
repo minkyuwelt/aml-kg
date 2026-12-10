@@ -1,7 +1,7 @@
 """재생기 CLI. 예: uv run aml-replay data/raw/ibm-aml/HI-Small_Trans.csv --limit 10000
 
---check   머리글과 앞 100행만 변환해 보고 보내지 않는다.
---resume  data/replay.state에 적힌 마지막 tx_id 다음 행부터 이어 보낸다.
+--check   머리글을 확인하고 시간순 앞 100건을 변환해 보고 보내지 않는다(정렬 때문에 수 초).
+--resume  data/replay.state에 적힌 "보낸 건수" 다음 거래부터 이어 보낸다.
 """
 
 import json
@@ -32,7 +32,7 @@ def check_csv(csv: Path) -> None:
     for tx in rows:
         Decimal(tx["amount_paid"]), Decimal(tx["amount_received"])
     console.print_json(json.dumps(rows[0]))
-    console.print(f"[green]OK[/] 머리글 일치, 앞 {len(rows)}행 변환·금액 형식 확인")
+    console.print(f"[green]OK[/] 머리글 일치, 시간순 앞 {len(rows)}건 변환·금액 형식 확인")
 
 
 def send(csv: Path, start: int, limit: int) -> None:
@@ -57,17 +57,17 @@ def send(csv: Path, start: int, limit: int) -> None:
             producer.flush()
             if errors:
                 raise RuntimeError(f"Kafka 전송 실패: {errors[0]}")
-            STATE.write_text(str(tx["tx_id"]))
+            STATE.write_text(str(start + sent - 1))
     producer.flush()
     if sent:
-        STATE.write_text(str(tx["tx_id"]))
+        STATE.write_text(str(start + sent - 1))
     took = time.time() - t0
 
     table = Table(title="replay 결과")
     table.add_column("항목")
     table.add_column("값", justify="right")
     table.add_row("보낸 건수", f"{sent:,}")
-    table.add_row("tx_id 범위", f"{start:,} ~ {start + sent - 1:,}" if sent else "-")
+    table.add_row("시간순 위치", f"{start:,} ~ {start + sent - 1:,}" if sent else "-")
     table.add_row("걸린 시간", f"{took:,.1f}s")
     table.add_row("초당 건수", f"{sent / took:,.0f}" if took else "-")
     table.add_row("Kafka", f"{settings.kafka_bootstrap} / {settings.tx_topic}")
@@ -81,9 +81,9 @@ def replay(
     ],
     limit: Annotated[int, typer.Option(help="보낼 건수. 0이면 끝까지")] = 0,
     check: Annotated[bool, typer.Option("--check", help="형식만 확인, 보내지 않음")] = False,
-    resume: Annotated[bool, typer.Option("--resume", help="마지막 성공 tx_id 다음부터")] = False,
+    resume: Annotated[bool, typer.Option("--resume", help="마지막 성공 위치 다음부터")] = False,
 ) -> None:
-    """IBM HI-Small 거래 CSV를 tx.raw로 재생한다. 라벨은 싣지 않는다."""
+    """IBM HI-Small 거래 CSV를 시간순으로 tx.raw에 재생한다. 라벨은 싣지 않는다."""
     if check:
         check_csv(csv)
         return

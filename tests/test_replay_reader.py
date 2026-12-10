@@ -1,4 +1,4 @@
-"""재생기 변환 규칙 고정: tx_id=행 번호, 은행 코드 문자열, 금액 원문 유지, 라벨은 나가지 않음."""
+"""재생기 변환 규칙 고정: 시간순 출력, tx_id=행 번호, 은행 코드 문자열, 금액 원문, 라벨 제거."""
 
 from pathlib import Path
 
@@ -59,6 +59,15 @@ def test_start_and_limit(csv: Path) -> None:
     assert [tx["tx_id"] for tx in read_tx(csv, start=2)] == [2, 3]
     assert [tx["tx_id"] for tx in read_tx(csv, start=1, limit=2)] == [1, 2]
     assert [tx["tx_id"] for tx in read_tx(csv, start=3, limit=1)] == [3]
+
+
+def test_rows_come_out_in_time_order_keeping_row_numbers(tmp_path: Path) -> None:
+    lines = SAMPLE.splitlines()
+    p = tmp_path / "shuffled.csv"
+    p.write_text("\n".join([lines[0], lines[3], lines[1], lines[2]]) + "\n")  # 늦은 행이 먼저
+    rows = list(read_tx(p))
+    assert [tx["ts"] for tx in rows] == sorted(tx["ts"] for tx in rows)
+    assert [tx["tx_id"] for tx in rows] == [2, 3, 1]  # 같은 분(00:20) 두 행은 파일 순서 유지
 
 
 def test_wrong_header_fails_fast(tmp_path: Path) -> None:
