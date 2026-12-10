@@ -63,7 +63,7 @@
 
 ### 그래프 적재 (graph 프로필, `make kyc` 뒤)
 
-1. `make down P=query` → Trino를 내린다(세 프로필 합계 15.5GB는 맥 한도와 같아서 적재 중에는 둘만 켠다).
+1. `make down P=query` → Trino를 내린다(세 프로필 합계 15.5GB는 맥 한도와 같아서 적재 중에는 둘만 켠다). **stream은 켜져 있어야 한다**(Iceberg 표를 Lakekeeper·SeaweedFS에서 읽는다). 내려가 있으면 `--check`가 `localhost:8181 … Connection refused`로 끝나니 `make up P=stream` 먼저.
 2. `make up P=graph` → `make ps`에 neo4j `healthy`(처음은 GDS 플러그인 다운로드로 1~2분).
 3. `make graph-check` → 네 표 행 수(맥: accounts 518,581 / customers 166,203 / persons 55,530 / system 4), `neo4j … 접속 OK`, `OK`.
 4. `make graph-sample` → 주체 1만 개(묶음 2개)를 끝까지. 끝 검증 표 전부 `OK`, `통과`. **빈 그래프에서** 돌려야 끝 검증이 맞는다(이미 적재된 뒤 표본을 다시 돌리면 Neo4j 수 > 기대로 `미달`이 나오지만 데이터는 정상).
