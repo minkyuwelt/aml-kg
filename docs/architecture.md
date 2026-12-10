@@ -82,7 +82,7 @@ flowchart LR
 
 | # | 단계 | 기술 | 들어오는 것 | 나가는 것 |
 |---|---|---|---|---|
-| 1 | 재생 | Python (`aml_kg.replay`) | CSV 한 줄 | Kafka `tx.raw` 메시지(라벨 제거, `tx_id`=행 번호), 키=보낸 계좌 |
+| 1 | 재생 | Python (`aml_kg.replay`) | CSV 전체(Timestamp로 안정 정렬) | Kafka `tx.raw` 메시지(시간순, 라벨 제거, `tx_id`=원래 행 번호), 키=보낸 계좌 |
 | 2 | 원본 보관 | Flink SQL → Iceberg | `tx.raw` | `transactions` 테이블 새 스냅샷 |
 | 3 | 시간 창 특징 | Flink SQL | `tx.raw` | `acct.features` 메시지 (계좌별 창 집계) |
 | 4 | 그래프 적재 | Python + pySHACL → Neo4j | `tx.raw`, accounts, 합성 KYC | 노드·관계 MERGE, 검사 실패는 오류 테이블 |

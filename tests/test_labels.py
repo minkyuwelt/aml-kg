@@ -56,7 +56,8 @@ def test_patterns_parser_rejects_line_outside_block(tmp_path: Path) -> None:
 
 def test_tx_id_matches_replayer_row_numbers(files: tuple[Path, Path]) -> None:
     trans = read_trans(files[0])
-    assert trans["tx_id"].to_pylist() == [tx["tx_id"] for tx in read_tx(files[0])]
+    # 재생기는 시간순으로 내지만 tx_id는 둘 다 파일 행 번호
+    assert sorted(trans["tx_id"].to_pylist()) == sorted(tx["tx_id"] for tx in read_tx(files[0]))
     assert trans["from_bank"].to_pylist()[1] == "010"  # 문자열 유지, 앞 0 보존
     assert trans["amount_paid"].to_pylist()[2] == "10500.50"
 

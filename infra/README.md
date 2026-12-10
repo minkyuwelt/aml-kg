@@ -57,7 +57,9 @@
 
 - Iceberg 커밋은 체크포인트 때만(10초) 일어난다. 그 전에는 Parquet 파일만 생기고 Trino에는 안 보인다.
 - 잡은 Flink를 내리면 사라진다(HA 없음). `make up` 뒤 6번·9번을 다시 한다. 같은 잡을 두 번 제출하면 둘 다 돌아 acct.features에 중복이 생긴다(`make flink-jobs`로 확인, `bin/flink cancel <id>`). 02 잡은 Kafka 그룹 오프셋(`flink-iceberg`, 체크포인트 때 커밋)에서 이어 읽어 중복이 안 생긴다.
-- 03 잡의 창 결과는 워터마크(가장 늦은 ts - 1시간, 파티션 4개 중 가장 느린 것)가 그 거래의 ts를 지나야 나온다. 재생이 끝난 뒤 마지막 1시간쯤의 특징은 다음 거래가 올 때까지 안 나온다.
+- 03 잡의 창 결과는 워터마크(가장 늦은 ts - 1시간, 파티션 4개 중 가장 느린 것)가 그 거래의 ts를 지나야 나온다. 재생이 끝난 뒤 마지막 1시간쯤의 특징은 다음 거래가 올 때까지 안 나온다. 워터마크보다 1시간 이상 이른 거래는 버려지므로 tx.raw는 시간순이어야 한다(재생기가 정렬해 보낸다).
+- 03 잡을 처음 제출하면 tx.raw를 처음부터 다 읽는다(맥 508만 건은 몇 분). 다 읽었는지는 `docker exec aml-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --group flink-features`의 LAG 네 줄이 0인지로 본다(`no active members`는 정상). 그 뒤 smoke.
+- tx.raw를 처음부터 다시 채워야 하면(순서가 틀린 재생 등): 잡 cancel → 그룹 삭제(`kafka-consumer-groups.sh … --delete --group flink-iceberg --group flink-features`) → 토픽 삭제(`kafka-topics.sh … --delete --topic tx.raw`, acct.features도) → `make up P=stream`(kafka-init이 다시 만든다) → Trino `delete from transactions` → 재생 → 6번·9번. 볼륨은 그대로라 다른 표는 남는다.
 - 체크포인트 실패로 잡이 재시도하면 커밋 안 된 Parquet 파일이 창고에 남을 수 있다(고아 파일). 테이블 건수에는 영향 없고, 정리는 나중에 Trino `remove_orphan_files`.
 - Flink DDL은 숨은 파티션(`days(ts)`, Trino 표기 `day(ts)`)을 못 만든다. 테이블이 생긴 뒤 `make partition` 한 번(파티션 설정 + 기존 파일 날짜별 재작성, 508만 건 1~2분). **돌고 있는 잡은 옛 규격으로 계속 쓰므로** 그 뒤 `bin/flink cancel <id>`와 6번(재제출)을 한다. `make partitions`로 날짜별 건수(합 = `make tx-count`)를 확인한다(`docs/runs/2026-12-08-partition-days-cloud.md`).
 - `make tx-count`의 `kafka`는 토픽의 모든 메시지 수, `iceberg`는 계약에 맞는 행 수다. 계약에 안 맞는 메시지(필드 누락·타입 불일치)는 잡을 멈추지 않고 버려지므로 그만큼 차이가 난다.

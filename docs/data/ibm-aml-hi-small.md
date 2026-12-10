@@ -29,6 +29,8 @@ Timestamp,From Bank,Account,To Bank,Account,Amount Received,Receiving Currency,A
 2022/09/01 00:20,03208,8000F4580,001,8000F5340,0.01,US Dollar,0.01,US Dollar,Cheque,0
 ```
 
+**파일은 시간순이 아니다.** 앞부분이 09-01이고 끝이 09-10쯤이지만 09-18 거래가 중간에 섞여 있다. 파일 순서로 읽을 때 "지금까지 본 가장 늦은 시각"보다 1시간 이상 이른 행이 508만 중 494만(97.3%), 7일 이상 이른 행이 255만(측정: `docs/runs/2026-12-10-flink-features-mac.md`). 그래서 재생기(`aml_kg.replay`)는 전체를 읽어 Timestamp로 안정 정렬한 뒤 보낸다. `tx_id`는 정렬 전 행 번호다.
+
 | 열 | 비고 |
 |---|---|
 | Timestamp | `2022/09/01 00:20`. 분 단위, 초 없음. 2022-09-01 ~ 09-18. 09-10까지가 99.98%, 09-11부터는 하루 400건 이하 꼬리(합 1,108건, `2026-12-08-partition-days-cloud.md`) |

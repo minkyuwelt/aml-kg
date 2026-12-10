@@ -13,7 +13,7 @@ make features-count
 
 ## 출력 (핵심만)
 
-`make features-smoke` (기준 시각은 tx.raw 마지막 거래 다음 날 0시로 매번 뒤로 간다):
+`make features-smoke` (기준 시각은 tx.raw 마지막 거래 + 2일 0시로 매번 뒤로 간다. 맥에서 이 방식의 한계가 드러나 수정, `2026-12-10-flink-features-mac.md`):
 
 ```
 sent   거래 7건, 기준 시각 2022-09-20T00:00:00

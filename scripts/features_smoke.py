@@ -1,6 +1,7 @@
 """acct.features 점검: 알려진 거래를 tx.raw에 보내고 Flink(03_features)가 낸 특징을 기대값과 비교.
 실행: make features-smoke  (stream 프로필과 03 잡이 떠 있을 때)
-거래 시각은 tx.raw의 마지막 거래 다음 날 0시. 늦은 거래로 버려지지 않고, 옛 거래가 창에 안 섞인다.
+거래 시각은 max(tx.raw 마지막 거래, Flink 워터마크) + 2일의 0시.
+늦은 거래로 버려지지 않고, 옛 거래가 창에 안 섞인다.
 tx_id는 재생기 행 번호와 겹치지 않게 음수(kafka_smoke와 같음).
 마지막 거래는 창을 닫기 위한 것이라 기대값에 없다. 워터마크가 파티션별이라 파티션마다 보낸다.
 """
@@ -9,11 +10,13 @@ import json
 import random
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from urllib.request import urlopen
 
 from kafka import KafkaConsumer, KafkaProducer, TopicPartition
 
 BOOTSTRAP = "localhost:9094"
+FLINK = "http://localhost:8081"
 FIRST_TS = datetime(2022, 9, 20)  # tx.raw가 비어 있을 때. IBM 데이터(~09-18) 뒤
 A, C, X, Z = "8000TESTA", "8000TESTC", "8000TESTX", "8000TESTZ"
 
@@ -58,6 +61,28 @@ def last_ts(c: KafkaConsumer, field: str) -> datetime | None:
     return max(found, default=None)
 
 
+def flink_watermark() -> datetime | None:
+    """돌고 있는 03 잡의 현재 워터마크(연산자 중 가장 늦은 것). 잡이 없으면 None."""
+
+    def get(path: str):
+        with urlopen(f"{FLINK}{path}", timeout=5) as r:
+            return json.load(r)
+
+    jobs = [
+        j
+        for j in get("/jobs/overview")["jobs"]
+        if j["state"] == "RUNNING" and "acct_features" in j["name"]
+    ]
+    marks = [
+        int(w["value"])
+        for j in jobs
+        for v in get(f"/jobs/{j['jid']}")["vertices"]
+        for w in get(f"/jobs/{j['jid']}/vertices/{v['id']}/watermarks")
+    ]
+    marks = [m for m in marks if m > 0]
+    return datetime.fromtimestamp(max(marks) / 1000, UTC).replace(tzinfo=None) if marks else None
+
+
 def message(ts: datetime, src: str, dst: str, amt: str, cur: str) -> dict:
     return {
         "tx_id": -random.randrange(1, 10**9),
@@ -90,9 +115,10 @@ def send(base: datetime) -> None:
 
 
 def main() -> int:
-    last = last_ts(consumer("tx.raw"), "ts")
-    # 다음 날 0시로 올림: 지난 거래가 모두 24시간 밖에 놓인다
-    base = (last + timedelta(days=2)).replace(hour=0, minute=0) if last else FIRST_TS
+    # 파일이 시간순이 아니면 마지막 메시지보다 워터마크가 늦을 수 있어 둘 중 늦은 쪽을 쓴다.
+    seen = [t for t in (last_ts(consumer("tx.raw"), "ts"), flink_watermark()) if t]
+    # +2일 0시: 지난 거래가 모두 24시간 밖에 놓인다
+    base = (max(seen) + timedelta(days=2)).replace(hour=0, minute=0) if seen else FIRST_TS
     c = consumer("acct.features")
     c.seek_to_end()
     send(base)
