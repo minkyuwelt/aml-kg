@@ -69,7 +69,10 @@
 4. `make graph-sample` → 주체 1만 개(묶음 2개)를 끝까지. 끝 검증 표 전부 `OK`, `통과`. **빈 그래프에서** 돌려야 끝 검증이 맞는다(이미 적재된 뒤 표본을 다시 돌리면 Neo4j 수 > 기대로 `미달`이 나오지만 데이터는 정상).
 5. `make graph-entities` → 묶음 34개(주체 166,207). 끝 검증 `통과`. 끊겼으면 `make graph-entities R=--resume`. 두 번 돌려도 수가 같다(MERGE).
 6. `make graph-count` → 라벨·관계별 수. `Account` = accounts 행 수 − 위반, `AT` = `Account`, `OWNS` = 고객 계좌 수, `REPRESENTS` = `Person`.
-7. 위반이 있으면 `make trino-sql Q="select rule, count(*) from graph_errors group by 1"`(query 프로필 다시 켠 뒤).
+7. `make graph-tx-check` → `aml.transactions` 행 수(맥 5,078,345), Neo4j 현재 수, `OK`. 주체(`Account`)가 먼저 들어가 있어야 한다.
+8. `make graph-tx-sample` → 거래 10만 건(묶음 10개)을 끝까지. `SENT` 행 `OK`, `통과`. **SENT가 없는 상태에서** 돌린다(이미 적재된 뒤 표본을 돌리면 Neo4j 수 > 기대로 `미달`이 나오지만 데이터는 정상).
+9. `make graph-tx` → 묶음 508개. 끊겼으면 `make graph-tx R=--resume`. 두 번 돌려도 수가 같다(tx_id로 MERGE). 끝 검증 `SENT` = 고유 tx_id 수 − 위반 거래 수(`통과`).
+10. 위반이 있으면 `make trino-sql Q="select stage, rule, count(*) from graph_errors group by 1, 2"`(query 프로필 다시 켠 뒤). 거래 위반은 대부분 규칙 9(from/to가 적재된 계좌가 아님).
 
 ### 알아둘 것
 
@@ -86,7 +89,7 @@
 - `make tx-count`의 `kafka`는 토픽의 모든 메시지 수, `iceberg`는 계약에 맞는 행 수다. 계약에 안 맞는 메시지(필드 누락·타입 불일치)는 잡을 멈추지 않고 버려지므로 그만큼 차이가 난다.
 - Flink·Trino가 창고에 쓸 때 쓰는 S3 임시 자격증명(STS 토큰)은 **12시간**(`lakekeeper/storage.json`의 `sts-token-validity-seconds`, SeaweedFS 최대) 뒤 만료되고 Flink는 갱신하지 못한다. 잡이 12시간 넘게 돌면 `S3Exception … access key ID … does not exist` 로 재시작을 반복하므로 `bin/flink cancel <id>` 뒤 6번(재제출). 데이터·오프셋은 보존된다(`docs/runs/2026-12-08-replayer-cloud.md`).
 - Neo4j의 GDS 플러그인은 컨테이너가 처음 뜰 때 `graphdatascience.ninja`에서 내려받는다. 막힌 네트워크(클라우드 컨테이너)에서는 로그에 `could not query … versions.json`이 찍히고 플러그인 없이 뜬다. 적재(4단계)는 플러그인 없이도 되고, 5단계(GDS)만 영향받는다.
-- Neo4j 그래프를 비우려면(표본 재실행 등) `docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only "MATCH (n) CALL { WITH n DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS"`. 볼륨 삭제는 `make nuke`(전체).
+- Neo4j 그래프를 비우려면(표본 재실행 등) `docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only "MATCH (n) CALL { WITH n DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS"`. 거래(SENT)만 지우려면 `"MATCH ()-[s:SENT]->() CALL { WITH s DELETE s } IN TRANSACTIONS OF 10000 ROWS"`. 볼륨 삭제는 `make nuke`(전체).
 - 스키마를 바꿀 때는 Trino에서 `drop table transactions` 뒤 잡을 다시 제출한다(CREATE IF NOT EXISTS는 기존 테이블을 두기 때문).
 - 맥에서 파이썬이 창고에 직접 쓰거나 읽을 때(`make labels`, 앞으로 Splink·평가 코드)는 `/etc/hosts`에 `127.0.0.1 seaweedfs` 한 줄이 필요하다. Lakekeeper가 내려주는 S3 주소가 컨테이너 이름(`seaweedfs:8333`)이고 pyiceberg는 그 주소를 내 설정보다 우선 쓰기 때문이다. `sudo sh -c 'echo "127.0.0.1 seaweedfs" >> /etc/hosts'` 한 번.
 - `eval` 네임스페이스(`tx_labels`, `patterns`)는 Flink가 아니라 `make labels`(pyiceberg)가 만들고 매번 덮어쓴다. 스키마를 바꾸면 Trino에서 `drop table eval.tx_labels` 뒤 다시 `make labels`.

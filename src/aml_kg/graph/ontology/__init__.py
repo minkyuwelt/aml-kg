@@ -46,6 +46,15 @@ def validate(data: Graph, shapes: Graph | None = None) -> list[Violation]:
     ]
 
 
+def shapes_for(target: URIRef, shapes: Graph | None = None) -> Graph:
+    """target 클래스의 NodeShape 하나만 뽑는다(블랭크 노드와 sh:in 같은 rdf 리스트까지 따라간다).
+
+    거래 적재가 쓴다: 묶음에 계좌는 URI만 있고 속성이 없어 전 규칙을 돌리면 계좌 규칙이 다 걸린다.
+    """
+    shapes = shapes or load("shapes")
+    return shapes.cbd(shapes.value(predicate=SH.targetClass, object=target))
+
+
 def _opt(v) -> str | None:
     return str(v) if v is not None else None
 

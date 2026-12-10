@@ -5,7 +5,7 @@ from datetime import date
 import pyarrow as pa
 import pytest
 
-from aml_kg.graph import entities, store
+from aml_kg.graph import entities, loader, store
 from aml_kg.graph.batches import make_batches
 from aml_kg.graph.ontology import validate
 from aml_kg.graph.rdf import Batch, entity_graph, key_of, node
@@ -65,7 +65,7 @@ def test_expected_subtracts_violating_nodes() -> None:
     batches = make_batches(tables(), size=10)
     errors = pa.Table.from_pylist(
         [{"stage": "entities", "batch": 0, "node": str(node("account", "010:A3")), "message": "x"}],
-        entities.ERRORS,
+        loader.ERRORS,
     )
     want = entities.expected(batches, errors)
     assert want["Account"] == 3 and want["AT"] == 3 and want["Bank"] == 2

@@ -134,7 +134,7 @@ flowchart LR
 | `sanction_names` | `(entity_id, name)` | — | 엔티티의 이름 1개 1행, kind = name/alias/weakAlias. 매칭은 이 표에 |
 | `alerts` | `(account, alert_date)` | `alert_date` | 점수, 구간, 근거 ID 목록, 사용한 스냅샷 ID (ADR 0007) |
 | `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
-| `graph_errors` | `(stage, batch, node)` | — | SHACL 위반 노드(URI)·규칙 번호·경로·메시지. Neo4j에 안 들어간 것. `make graph-entities`가 매번 덮어씀 |
+| `graph_errors` | `(stage, batch, node)` | — | SHACL 위반 노드(URI)·규칙 번호·경로·메시지. Neo4j에 안 들어간 것. `stage`(entities/transactions)별로 그 단계 적재기가 자기 행만 덮어씀 |
 
 네임스페이스 `eval` (학습·평가 코드만 읽음, ADR 0006):
 
@@ -204,5 +204,5 @@ console/     10 Next.js
 | 1 재생 | 재생기 `aml-replay`: CSV 전체를 Timestamp로 정렬해 tx.raw로(맥 508만 건 207초), `--check`/`--limit`/`--resume` (`src/aml_kg/replay/`, `docs/runs/2026-12-10-flink-features-mac.md`) |
 | 2 원본 보관 | Flink → Iceberg `aml.transactions` 11열, 체크포인트 복구 확인 (`infra/flink/jobs/02_tx_to_iceberg.sql`, `docs/runs/2026-12-08-flink-iceberg-trino-cloud.md`). Trino 조회 가능 |
 | 3 시간 창 특징 | Flink → Kafka `acct.features` 4열, 기대값 점검·TaskManager 재시작 복구 확인, 맥 508만 건 약 60초 (`infra/flink/jobs/03_features.sql`, `docs/runs/2026-12-10-flink-features-mac.md`) |
-| 4 그래프 적재 | 주체 적재 `aml-graph entities`: Iceberg 네 표 → 주체 5,000개 묶음 → SHACL 전 규칙(프로세스 병렬) → Neo4j MERGE, 위반은 `aml.graph_errors`. `--check`/`--limit`/`--resume`/`--workers`, 끝 검증(입력−위반 = Neo4j 수) (`src/aml_kg/graph/`, `docs/runs/2026-12-10-graph-entities-cloud.md`). **거래(SENT) 적재는 미구현** |
+| 4 그래프 적재 | 두 단계가 공통 루프(`graph/loader.py`: 묶음 → SHACL 프로세스 병렬 → Neo4j MERGE → 위반은 `aml.graph_errors` → 끝 검증 "입력−위반 = Neo4j 수")를 쓴다. `--check`/`--limit`/`--resume`/`--workers`. ① 주체 `aml-graph entities`: 네 표 → 주체 5,000개 묶음 → 규칙 11개 전부. ② 거래 `aml-graph transactions`: `transactions` → tx_id 순 1만 건 묶음 → 거래 규칙(9·11)만(`ontology.shapes_for`) → `(from)-[:SENT{tx_id,…}]->(to)` 관계 하나(tx_id 유일 제약). from/to가 적재된 계좌가 아니면 규칙 9 위반으로 빠진다. 같은 tx_id 행이 여러 번 와도(재생 중복) SENT는 하나 (`docs/runs/2026-12-10-graph-entities-cloud.md`, `…-graph-transactions-cloud.md`) |
 | 5~10 | 미구현 |
