@@ -2,6 +2,7 @@
 
 entities      은행·계좌·고객·특수주체·대표자(주체). 먼저 돌린다.
 transactions  거래 → (from)-[:SENT]->(to). 주체가 적재된 뒤.
+gds           Louvain·PageRank → Account.community·pagerank. 거래가 적재된 뒤. --sample은 쓰지 않음.
 공통 옵션  --check  창고·Neo4j 접속, 행 수, 디스크 여유만(쓰지 않음)
           --limit N 앞 N건만 끝까지(검사 → MERGE → 끝 검증). 표본으로 전체 시간을 어림한다
           --resume  data/graph-<단계>.state의 다음 묶음부터
@@ -18,7 +19,7 @@ from rich.progress import Progress
 from rich.table import Table
 
 from aml_kg import lake
-from aml_kg.graph import entities, loader, store, transactions
+from aml_kg.graph import entities, gds, loader, store, transactions
 from aml_kg.graph.batches import TABLES
 from aml_kg.kyc.schema import NAMESPACE
 from aml_kg.settings import settings
@@ -29,7 +30,12 @@ Limit = Annotated[int, typer.Option(help="앞 N건만(주체 수 또는 거래 �
 Check = Annotated[bool, typer.Option("--check", help="접속·행 수만 확인")]
 Resume = Annotated[bool, typer.Option("--resume", help="마지막 성공 묶음 다음부터")]
 Workers = Annotated[int, typer.Option(help="SHACL 검사 프로세스 수")]
+Sample = Annotated[bool, typer.Option("--sample", help="투영 + 짧은 계산 상위 5개만, 쓰지 않음")]
 CPUS = os.cpu_count() or 2
+
+
+def _fmt(v) -> str:
+    return f"{v:,}" if isinstance(v, int) else f"{v:.4f}" if isinstance(v, float) else str(v)
 
 
 def _table(title: str, rows: dict) -> Table:
@@ -37,7 +43,7 @@ def _table(title: str, rows: dict) -> Table:
     t.add_column("항목")
     t.add_column("값", justify="right")
     for k, v in rows.items():
-        t.add_row(str(k), f"{v:,}" if isinstance(v, int) else str(v))
+        t.add_row(str(k), _fmt(v))
     return t
 
 
@@ -114,3 +120,40 @@ def transactions_cmd(
     if check_only:
         return check(("transactions",))
     run(transactions, limit, resume, workers, "거래")
+
+
+@app.command("gds")
+def gds_cmd(check_only: Check = False, sample: Sample = False) -> None:
+    """GDS로 Account.community(Louvain)·pagerank(PageRank)를 쓴다. 거래 적재 뒤에. 멱등."""
+    driver = store.connect()
+    if check_only:
+        console.print(_table("사전 점검", gds.check(driver)))
+        return console.print("[green]OK[/]")
+    t0 = time.time()
+    with console.status("투영 만드는 중"):
+        g = gds.project(driver)
+    console.print(f"투영 {gds.GRAPH}: 계좌 {g['nodeCount']:,}, 계좌 쌍 {g['relationshipCount']:,}")
+    if sample:
+        for prop, rows in gds.sample(driver).items():
+            top = {r["id"]: r["v"] for r in rows}
+            console.print(_table(f"{prop} 상위 5 (표본, 쓰지 않음)", top))
+        gds.drop(driver)
+        return console.print(f"표본 {time.time() - t0:,.1f}s")
+    with console.status("Louvain → PageRank 쓰는 중"):
+        gds.write(driver)
+    gds.drop(driver)
+    _gds_verify(gds.summary(driver), time.time() - t0)
+
+
+def _gds_verify(s: dict, took: float) -> None:
+    rows = {
+        "대상 계좌(비 system)": s["accounts"],
+        "community 있음": s["community"],
+        "pagerank 있음": s["pagerank"],
+        "커뮤니티 수": s["communities"],
+        "가장 큰 커뮤니티": s["biggest"],
+    }
+    console.print(_table(f"끝 검증 ({took:,.1f}s)", rows))
+    ok = gds.passed(s)
+    console.print("[green]통과[/]" if ok else "[red]미달[/]: 속성이 빈 계좌가 있다")
+    raise typer.Exit(0 if ok else 1)

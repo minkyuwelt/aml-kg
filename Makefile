@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -134,6 +134,15 @@ graph-tx-sample: ## 거래 적재기 표본: 거래 10만 건을 끝까지(검�
 
 graph-tx: ## 거래 적재기 본 실행: 508만 건 → SENT 관계. 끊겼으면 make graph-tx R=--resume
 	uv run --extra graph aml-graph transactions $(R)
+
+gds-check: ## GDS 사전 점검: 플러그인 버전·투영 메모리 상한·대상 계좌 수 (쓰지 않음)
+	uv run --extra graph aml-graph gds --check
+
+gds-sample: ## GDS 표본: 투영을 만들고 Louvain 1단계·PageRank 1회 상위 5개만 (쓰지 않음)
+	uv run --extra graph aml-graph gds --sample
+
+gds: ## GDS 본 실행: Louvain → Account.community, PageRank → Account.pagerank. 거래 적재 뒤
+	uv run --extra graph aml-graph gds
 
 graph-count: ## Neo4j 라벨별 노드 수·관계 수
 	@docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only --format plain "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS n ORDER BY label UNION ALL MATCH ()-[r]->() RETURN type(r) AS label, count(*) AS n ORDER BY label"
