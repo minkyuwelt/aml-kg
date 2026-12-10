@@ -29,6 +29,30 @@ smoke 두 번 FAIL의 원인: smoke는 기준 시각을 "파티션별 마지막 
 - 클라우드 재검증: tx.raw·acct.features 삭제 후 재생성, 합성 20,011건 정렬 재생(2.6초), 03 잡 제출, LAG 0 뒤 smoke OK(5/5). 워터마크 조회 2022-09-10 22:54(합성 최대 ts − 1시간).
 - 맥 재검증은 아래 "맥 재실행" 절에.
 
+## 맥 재실행 (정렬 재생)
+
+```
+make replay CSV=data/raw/ibm-aml/HI-Small_Trans.csv           # 02·03 잡 제출 뒤
+docker exec aml-kafka …kafka-consumer-groups.sh --describe --group flink-features
+make flink-jobs                                               # 둘 다 RESTARTING
+make ps                                                       # aml-flink-taskmanager 없음
+docker inspect aml-flink-taskmanager --format '… ExitCode … OOMKilled …'
+docker logs aml-flink-taskmanager --tail 40
+```
+
+| 항목 | 값 |
+|---|---|
+| 재생(정렬 포함) | 5,078,345건, 207.6초, 24,468건/초 |
+| 03 잡이 읽은 뒤 멈춘 오프셋 | 30,280 / 30,047 / 30,893 / 31,441 (LAG 합 약 496만) |
+| TaskManager 종료 | exit 239, OOMKilled false, `OutOfMemoryError: Java heap space` |
+| 맥 Docker 메모리 | 15.6GB |
+
+원인: 전에는 97%가 늦은 거래로 바로 버려져 창 상태가 거의 없었는데, 정렬 뒤에는 모든 행이 24시간 OVER 창 상태(힙)에 들어간다. `process.size 1536m`에서 힙은 약 430MB(관리 메모리 40%는 RocksDB 전용이라 놀고 있었다).
+
+조치(같은 PR): `process.size 2560m`, `managed.size 128m`(힙 약 1.5GB), `mem_limit 3g`, `restart: unless-stopped`. 대안인 RocksDB 상태 백엔드(상태를 힙 밖·디스크로)는 설정이 더 들고 느려 보류. 24시간 상태가 힙에 넉넉히 들어가지 않게 되면 그때 간다.
+
+재실행 결과(TaskManager 재기동 뒤): 아래에 추가.
+
 ## 판정
 워터마크 1시간은 **시간순 입력**이 전제. 입력을 정렬하는 쪽을 택했고(지연을 7일로 늘리면 창이 실시간이 아니게 됨), 맥에서 정렬 재생 뒤 smoke OK가 나와야 통과.
 

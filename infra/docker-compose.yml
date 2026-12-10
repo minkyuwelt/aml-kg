@@ -111,15 +111,19 @@ services:
       flink-jobmanager:
         condition: service_healthy
     entrypoint: ["/bin/bash", "/init/start.sh", "taskmanager"]
+    # 힙 약 1.5GB: 03 잡의 24시간 OVER 창 상태가 힙(HashMap 백엔드)에 쌓인다. 1536m(힙 약 430MB)에서는
+    # 정렬된 tx.raw 전체를 넣자 OutOfMemoryError. managed는 RocksDB 전용이라 줄여 힙으로 돌린다.
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
         taskmanager.numberOfTaskSlots: 4
-        taskmanager.memory.process.size: 1536m
+        taskmanager.memory.process.size: 2560m
+        taskmanager.memory.managed.size: 128m
     volumes:
       - ./flink:/init:ro
       - flink-jars:/jars:ro
-    mem_limit: 2g
+    mem_limit: 3g
+    restart: unless-stopped   # 죽으면 다시 올라오고 잡은 마지막 체크포인트에서 이어간다
     healthcheck:
       # 반장에 등록됐는지 확인
       test: ["CMD-SHELL", "curl -fs http://flink-jobmanager:8081/taskmanagers | grep -q '\"id\"'"]
