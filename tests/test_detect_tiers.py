@@ -1,0 +1,89 @@
+"""세 구간 경계(ADR 0011): 손으로 센 값과 같아야 한다. 장난감 데이터, 외부 서비스 없음."""
+
+from datetime import date
+
+import numpy as np
+import pyarrow as pa
+
+from aml_kg.detect import labels, tiers
+
+
+def alerts() -> pa.Table:
+    # 보정 기간(09-08~15) 경보 4건, 확인 기간(09-16~) 경보 3건
+    days = [date(2022, 9, 8), date(2022, 9, 9), date(2022, 9, 10), date(2022, 9, 12),
+            date(2022, 9, 16), date(2022, 9, 17), date(2022, 9, 20)]  # fmt: skip
+    return pa.table(
+        {
+            "model": ["m"] * 7,
+            "account": ["1:A", "1:B", "1:C", "1:D", "1:E", "1:F", "1:G"],
+            "alert_date": pa.array(days, pa.date32()),
+            "score": [0.9, 0.5, 0.2, 0.05, 0.7, 0.1, 0.03],
+            "tier": pa.array([None] * 7, pa.string()),
+        }
+    )
+
+
+def laundering() -> pa.Table:
+    # 사건 1: 1:A 09-08(0.9) + 1:C 09-10(0.2) → 최고 0.9 · 사건 2: 1:B 09-09 → 0.5 (보정)
+    # 사건 3: 1:E 09-16(0.7) + 1:G 09-20(0.03) → 확인 · 사건 4: 1:F 09-17(0.1) → 확인
+    return pa.table(
+        {
+            "pattern_id": pa.array([1, 1, 2, 3, 3, 4], pa.int32()),
+            "account": ["1:A", "1:C", "1:B", "1:E", "1:G", "1:F"],
+            "day": pa.array(
+                [
+                    date(2022, 9, 8),
+                    date(2022, 9, 10),
+                    date(2022, 9, 9),
+                    date(2022, 9, 16),
+                    date(2022, 9, 20),
+                    date(2022, 9, 17),
+                ],
+                pa.date32(),
+            ),  # fmt: skip
+        }
+    )
+
+
+def test_fit_green_is_lowest_event_best_with_margin_and_red_is_budget_rank():
+    green, red = tiers.fit(alerts(), laundering(), budget=1)
+    assert green == 0.5 * (
+        1 - tiers.MARGIN
+    )  # 사건 2 최고 0.5가 가장 낮다 (1:C의 0.2는 사건 1에 묻힘)
+    assert red == 0.9  # 보정 기간 1등 점수
+
+
+def test_assign_and_missed_events():
+    a = alerts()
+    tiered = a.set_column(4, "tier", tiers.assign(a["score"].to_numpy(), (0.45, 0.9)))
+    assert tiered["tier"].to_pylist() == [
+        "red",
+        "yellow",
+        "green",
+        "green",
+        "yellow",
+        "green",
+        "green",
+    ]
+    assert tiers.missed_events(tiered, laundering()) == [
+        4
+    ]  # 사건 4(0.1)만 전부 green, 사건 3은 0.7로 잡힘
+    assert tiers.summary(tiered)["green"] == 4
+
+
+def test_green_if_missing_one_event_moves_up():
+    g0, _ = tiers.green_if_missing(alerts(), laundering(), 0)
+    g1, share = tiers.green_if_missing(alerts(), laundering(), 1)
+    assert g0 < g1 == 0.9 * (1 - tiers.MARGIN) and 0 < share < 1
+
+
+def test_review_sample_is_deterministic_and_about_one_in_twenty():
+    picks = [tiers.is_review_sample(f"1:{i}", date(2022, 9, 8)) for i in range(4000)]
+    assert picks == [tiers.is_review_sample(f"1:{i}", date(2022, 9, 8)) for i in range(4000)]
+    assert 0.03 < np.mean(picks) < 0.07
+
+
+def test_count_between_counts_transactions_not_rows():
+    assert (
+        labels.count_between(laundering(), date(2022, 9, 8), date(2022, 9, 16)) == 1
+    )  # 6줄 중 3줄 → 거래 1.5 → 1

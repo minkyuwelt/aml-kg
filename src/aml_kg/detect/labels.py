@@ -4,6 +4,8 @@
 특징 표에 (계좌, 날짜) 행이 하나도 없는 세탁 사건은 모델이 못 본다. 그 수를 따로 센다(0이어야 정상).
 """
 
+from datetime import date
+
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -37,3 +39,12 @@ def unreachable_patterns(keys: pa.Table, laundering: pa.Table) -> int:
     reachable = set(pc.unique(have["pattern_id"]).to_pylist())
     every = set(pc.unique(laundering["pattern_id"]).to_pylist())
     return len((every - reachable) - {None})  # 사건 번호 없는 세탁 거래는 사건이 아니다
+
+
+def count_between(laundering: pa.Table, start: date, end: date) -> int:
+    """[start, end) 날짜의 세탁 거래 수. laundering은 거래마다 두 줄(보낸·받은)이라 2로 나눈다."""
+    d = laundering["day"]
+    sel = pc.and_(
+        pc.greater_equal(d, pa.scalar(start, pa.date32())), pc.less(d, pa.scalar(end, pa.date32()))
+    )
+    return int(pc.sum(sel).as_py() or 0) // 2

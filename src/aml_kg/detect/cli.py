@@ -3,16 +3,21 @@
 xgb  XGBoost 기준선. --no-graph면 특징 표 9열만(xgb_tabular), 기본은 Neo4j 속성 2열 추가(xgb_graph).
      --check   특징 표·라벨·Neo4j 속성 수만 보고 끝(쓰지 않음)
      --sample  앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
+tiers aml.alerts의 tier를 코드 상수 경계(detect/tiers.py BOUNDS)로 채운다(ADR 0011).
+     --fit     보정 기간에서 경계값을 계산해 출력만(BOUNDS에 옮겨 적는 값). 쓰지 않음
 """
 
 import time
 from typing import Annotated
 
+import pyarrow.compute as pc
 import typer
 from rich.console import Console
 from rich.table import Table
 
-from aml_kg.detect import data, labels, xgb
+from aml_kg import lake
+from aml_kg.detect import data, labels, tiers, xgb
+from aml_kg.eval.split import CHECK_START, EVAL_START
 
 app = typer.Typer(add_completion=False)
 console = Console()
@@ -21,6 +26,8 @@ Sample = Annotated[bool, typer.Option("--sample", help="앞 10만 행, 쓰지 �
 Graph = Annotated[
     bool, typer.Option("--graph/--no-graph", help="Neo4j pagerank·커뮤니티 크기 포함")
 ]
+Fit = Annotated[bool, typer.Option("--fit", help="보정 기간에서 경계값 계산·출력만")]
+ModelName = Annotated[str, typer.Option("--model", help="aml.alerts의 model")]
 SAMPLE_ROWS = 100_000
 
 
@@ -84,3 +91,62 @@ def xgb_cmd(check_only: Check = False, sample: Sample = False, graph: Graph = Tr
     if not sample:
         console.print(f"채점: make eval-hit A=--model={name}")
     raise typer.Exit(0 if ok else 1)
+
+
+@app.command("tiers")
+def tiers_cmd(model: ModelName = "xgb_graph", fit: Fit = False) -> None:
+    """점수 → green/yellow/red. --fit은 보정 기간에서 경계값만 출력, 본 실행은 BOUNDS로 채운다."""
+    t0 = time.time()
+    with console.status("경보·라벨 읽는 중"):
+        alerts = _alerts_of(model)
+        laundering = labels.laundering_keys()
+    budget = labels.count_between(laundering, EVAL_START.date(), CHECK_START.date())
+    bounds = tiers.fit(alerts, laundering, budget) if fit else tiers.BOUNDS.get(model)
+    if bounds is None:
+        raise SystemExit(
+            f"BOUNDS에 '{model}'이 없다. `aml-detect tiers --fit --model {model}` 뒤 적는다"
+        )
+    info = {
+        "모델": model, "경보(보정 / 확인)": _calib_check(alerts),
+        "보정 기간 예산(라벨 1 거래 × 1)": budget,
+        "GREEN / RED": f"{bounds[0]:.4f} / {bounds[1]:.4f}{' (BOUNDS에 적을 값)' if fit else ''}",
+    }  # fmt: skip
+    console.print(_table("경계" if fit else "경계(코드 상수)", info))
+    tiered = alerts.set_column(
+        alerts.schema.get_field_index("tier"),
+        "tier",
+        tiers.assign(alerts["score"].to_numpy(), bounds),
+    )
+    counts = tiers.summary(tiered)
+    missed = tiers.missed_events(tiered, laundering)
+    n = tiered.num_rows
+    rows = {f"🟢 green ({counts['green'] / n:.1%})": counts["green"],
+            f"🟡 yellow ({counts['yellow'] / n:.1%})": counts["yellow"],
+            f"🔴 red ({counts['red'] / n:.1%})": counts["red"],
+            "green 중 재검토 표본(5%)": counts["review"],
+            "확인 기간 전부 green인 세탁 사건": f"{len(missed)}개 {missed[:10] or ''}"}  # fmt: skip
+    if fit:
+        rows["참고: 놓침 1 / 2건 허용 시 GREEN(🟢 비율)"] = " / ".join(
+            f"{g:.3f} ({s:.0%})"
+            for g, s in (tiers.green_if_missing(alerts, laundering, k) for k in (1, 2))
+        )
+    else:
+        rows["aml.alerts"] = xgb.publish(tiered, model)
+    console.print(_table(f"구간 ({time.time() - t0:,.1f}s{', 미리 보기' if fit else ''})", rows))
+    console.print(
+        "[green]통과[/]" if not missed else "[red]미달: 🟢를 켤 수 없다. 전부 🟡로 두고 기록[/]"
+    )
+    raise typer.Exit(0 if not missed else 1)
+
+
+def _alerts_of(model: str):
+    a = lake.read("aml", "alerts")
+    a = a.filter(pc.equal(a["model"], model))
+    if a.num_rows == 0:
+        raise SystemExit(f"aml.alerts에 model = '{model}' 행이 없다. make detect-xgb 먼저")
+    return a
+
+
+def _calib_check(alerts) -> str:
+    calib = tiers.between(alerts, EVAL_START.date(), CHECK_START.date()).num_rows
+    return f"{calib:,} / {alerts.num_rows - calib:,}"
