@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -159,8 +159,14 @@ detect-check: ## XGBoost 입력 점검: 특징 표 행·라벨 1 수·Neo4j 속�
 detect-sample: ## XGBoost 표본: 앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
 	uv run --extra ml --extra graph aml-detect xgb --sample $(G)
 
-detect-xgb: ## XGBoost 본 실행 → aml.alerts(model=xgb_graph). 9열만 쓰려면 make detect-xgb G=--no-graph
+detect-xgb: ## XGBoost 본 실행 → aml.alerts(model=xgb_graph). 10열만 쓰려면 make detect-xgb G=--no-graph
 	uv run --extra ml --extra graph aml-detect xgb $(G)
+
+tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~15, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular
+	uv run --extra ml --extra graph aml-detect tiers --fit --model $(or $(M),xgb_graph)
+
+tiers: ## BOUNDS로 aml.alerts.tier 채우기 + 확인 기간(09-16~) 놓침 0 검증 (ADR 0011)
+	uv run --extra ml --extra graph aml-detect tiers --model $(or $(M),xgb_graph)
 
 graph-count: ## Neo4j 라벨별 노드 수·관계 수
 	@docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only --format plain "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS n ORDER BY label UNION ALL MATCH ()-[r]->() RETURN type(r) AS label, count(*) AS n ORDER BY label"

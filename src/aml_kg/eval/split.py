@@ -3,6 +3,7 @@
 학습 = ts < EVAL_START, 평가 = 그 이후 전부(09-18 꼬리 포함). 사건은 평가 기간에 라벨 1 거래가
 하나라도 있으면 평가 사건이고, 양쪽에 다 있으면 "걸친 사건"으로 따로 센다.
 경보 예산 N = 평가 기간 라벨 1 거래 수 × BUDGET_MULTIPLIERS(기본 2배, 나머지는 보조 표).
+구간 경계(ADR 0011)는 평가 기간 앞쪽(보정, < CHECK_START)에서 정하고 뒤쪽(확인)에서 놓침 0을 본다.
 """
 
 from dataclasses import dataclass
@@ -12,6 +13,9 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 EVAL_START = datetime(2022, 9, 8)
+CHECK_START = datetime(
+    2022, 9, 16
+)  # 8단계: 평가 기간을 보정(경계 정하기) / 확인(놓침 0 검증)으로 나눈 날
 BUDGET_MULTIPLIERS = (0.5, 1, 2, 4)
 MAIN_BUDGET = 2
 
