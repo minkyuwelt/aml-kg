@@ -20,10 +20,19 @@ COLUMNS = (
 
 
 def connect() -> trino.dbapi.Connection:
-    return trino.dbapi.connect(
+    """Trino 접속. 안 떠 있으면 traceback 대신 한 줄로 끝낸다(query 프로필)."""
+    conn = trino.dbapi.connect(
         host=settings.trino_host, port=settings.trino_port, user="aml", catalog="lakekeeper",
         schema="aml",
     )  # fmt: skip
+    try:
+        query(conn, "SELECT 1")
+    except trino.exceptions.TrinoConnectionError:
+        raise SystemExit(
+            f"Trino 접속 실패({settings.trino_host}:{settings.trino_port}). "
+            "`make up P=query` 뒤 다시 실행"
+        ) from None
+    return conn
 
 
 def query(conn, sql: str) -> list[tuple]:
