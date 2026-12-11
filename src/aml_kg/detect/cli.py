@@ -106,8 +106,11 @@ def tiers_cmd(model: ModelName = "xgb_graph", fit: Fit = False) -> None:
         raise SystemExit(
             f"BOUNDS에 '{model}'이 없다. `aml-detect tiers --fit --model {model}` 뒤 적는다"
         )
+    n_calib = tiers.events_between(laundering, EVAL_START.date(), CHECK_START.date())
+    n_check = tiers.events_between(laundering, CHECK_START.date())
     info = {
         "모델": model, "경보(보정 / 확인)": _calib_check(alerts),
+        "세탁 사건(보정 / 확인)": f"{n_calib:,} / {n_check:,}",
         "보정 기간 예산(라벨 1 거래 × 1)": budget,
         "GREEN / RED": f"{bounds[0]:.4f} / {bounds[1]:.4f}{' (BOUNDS에 적을 값)' if fit else ''}",
     }  # fmt: skip
@@ -133,10 +136,16 @@ def tiers_cmd(model: ModelName = "xgb_graph", fit: Fit = False) -> None:
     else:
         rows["aml.alerts"] = xgb.publish(tiered, model)
     console.print(_table(f"구간 ({time.time() - t0:,.1f}s{', 미리 보기' if fit else ''})", rows))
-    console.print(
-        "[green]통과[/]" if not missed else "[red]미달: 🟢를 켤 수 없다. 전부 🟡로 두고 기록[/]"
-    )
-    raise typer.Exit(0 if not missed else 1)
+    enough = min(n_calib, n_check) >= tiers.MIN_EVENTS
+    if not enough:
+        console.print(
+            f"[red]미달: 보정·확인 세탁 사건 {tiers.MIN_EVENTS}개 미만. CHECK_START를 다시 본다[/]"
+        )
+    else:
+        console.print(
+            "[green]통과[/]" if not missed else "[red]미달: 🟢를 켤 수 없다. 전부 🟡로 두고 기록[/]"
+        )
+    raise typer.Exit(0 if enough and not missed else 1)
 
 
 def _alerts_of(model: str):

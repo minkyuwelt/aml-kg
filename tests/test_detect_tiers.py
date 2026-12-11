@@ -9,9 +9,9 @@ from aml_kg.detect import labels, tiers
 
 
 def alerts() -> pa.Table:
-    # 보정 기간(09-08~15) 경보 4건, 확인 기간(09-16~) 경보 3건
-    days = [date(2022, 9, 8), date(2022, 9, 9), date(2022, 9, 10), date(2022, 9, 12),
-            date(2022, 9, 16), date(2022, 9, 17), date(2022, 9, 20)]  # fmt: skip
+    # 보정 기간(09-08~11) 경보 4건, 확인 기간(09-12~) 경보 3건
+    days = [date(2022, 9, 8), date(2022, 9, 9), date(2022, 9, 10), date(2022, 9, 11),
+            date(2022, 9, 12), date(2022, 9, 13), date(2022, 9, 15)]  # fmt: skip
     return pa.table(
         {
             "model": ["m"] * 7,
@@ -25,7 +25,7 @@ def alerts() -> pa.Table:
 
 def laundering() -> pa.Table:
     # 사건 1: 1:A 09-08(0.9) + 1:C 09-10(0.2) → 최고 0.9 · 사건 2: 1:B 09-09 → 0.5 (보정)
-    # 사건 3: 1:E 09-16(0.7) + 1:G 09-20(0.03) → 확인 · 사건 4: 1:F 09-17(0.1) → 확인
+    # 사건 3: 1:E 09-12(0.7) + 1:G 09-15(0.03) → 확인 · 사건 4: 1:F 09-13(0.1) → 확인
     return pa.table(
         {
             "pattern_id": pa.array([1, 1, 2, 3, 3, 4], pa.int32()),
@@ -35,9 +35,9 @@ def laundering() -> pa.Table:
                     date(2022, 9, 8),
                     date(2022, 9, 10),
                     date(2022, 9, 9),
-                    date(2022, 9, 16),
-                    date(2022, 9, 20),
-                    date(2022, 9, 17),
+                    date(2022, 9, 12),
+                    date(1522, 9, 20),
+                    date(2022, 9, 13),
                 ],
                 pa.date32(),
             ),  # fmt: skip
@@ -85,5 +85,10 @@ def test_review_sample_is_deterministic_and_about_one_in_twenty():
 
 def test_count_between_counts_transactions_not_rows():
     assert (
-        labels.count_between(laundering(), date(2022, 9, 8), date(2022, 9, 16)) == 1
+        labels.count_between(laundering(), date(2022, 9, 8), date(2022, 9, 12)) == 1
     )  # 6줄 중 3줄 → 거래 1.5 → 1
+
+
+def test_events_between_counts_distinct_patterns():
+    assert tiers.events_between(laundering(), date(2022, 9, 8), date(2022, 9, 12)) == 2
+    assert tiers.events_between(laundering(), date(2022, 9, 12)) == 2

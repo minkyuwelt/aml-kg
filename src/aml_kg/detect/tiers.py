@@ -18,6 +18,7 @@ from aml_kg.eval.split import CHECK_START, EVAL_START
 BOUNDS: dict[str, tuple[float, float]] = {}  # model → (GREEN, RED). --fit 출력을 옮겨 적는다
 MARGIN = 0.10  # GREEN = 보정 기간 사건별 최고 점수의 최솟값 × (1 - MARGIN)
 REVIEW_ONE_IN = 20  # green 20건에 1건(5%) 재검토
+MIN_EVENTS = 10  # 보정·확인 기간 각각 세탁 사건이 이보다 적으면 경계를 믿지 않는다
 TIERS = ("green", "yellow", "red")
 
 
@@ -99,3 +100,10 @@ def summary(alerts: pa.Table) -> dict[str, int]:
         for a, d in zip(green["account"].to_pylist(), green["alert_date"].to_pylist(), strict=True)
     )
     return out
+
+
+def events_between(days: pa.Table, start: date, end: date | None = None) -> int:
+    """[start, end) 날짜에 세탁 거래가 있는 사건 수."""
+    d = days.filter(pc.is_valid(days["pattern_id"]))
+    d = between(d.rename_columns([*d.column_names[:-1], "alert_date"]), start, end)
+    return pc.count_distinct(d["pattern_id"]).as_py()
