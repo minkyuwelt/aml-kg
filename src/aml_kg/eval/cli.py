@@ -85,6 +85,7 @@ def _fmt(v) -> str:
 
 TX_COLUMNS = ("tx_id", "ts", "from_bank", "from_account", "to_bank", "to_account")
 Alerts = Annotated[str, typer.Option(help="경보 parquet 경로. 비우면 Iceberg aml.alerts")]
+Model = Annotated[str, typer.Option(help="aml.alerts에서 이 model 행만(parquet에는 적용 안 함)")]
 
 
 def _hit_rows(rows: list[dict]) -> list[list]:
@@ -100,10 +101,10 @@ def _hit_rows(rows: list[dict]) -> list[list]:
 
 
 @app.command("hit-rate")
-def hit_rate_cmd(alerts: Alerts = "") -> None:
+def hit_rate_cmd(alerts: Alerts = "", model: Model = "xgb_graph") -> None:
     """패턴별 사건 적중률@경보 예산. 주 표 = 걸친 사건 제외·2배 예산, 보조 = 전부·예산별."""
     t0 = time.perf_counter()
-    a = pq.read_table(Path(alerts)) if alerts else lake.read("aml", "alerts")
+    a = pq.read_table(Path(alerts)) if alerts else _alerts_of(model)
     labels = lake.read("eval", "tx_labels")
     tx = lake.read("aml", "transactions", TX_COLUMNS)
     s = split(labels, lake.read("eval", "patterns"), tx.select(["tx_id", "ts"]))
@@ -116,6 +117,14 @@ def hit_rate_cmd(alerts: Alerts = "") -> None:
                for row in [_hit_rows([row])[0]]]  # fmt: skip
     console.print(_table("예산별 전체 적중률 (걸침 제외)", ["예산", *cols[1:]], budgets))
     console.print(f"[green]OK[/] {time.perf_counter() - t0:.1f}s")
+
+
+def _alerts_of(model: str):
+    a = lake.read("aml", "alerts")
+    a = a.filter(pc.equal(a["model"], model))
+    if a.num_rows == 0:
+        raise SystemExit(f"aml.alerts에 model = '{model}' 행이 없다. make detect-xgb 먼저")
+    return a
 
 
 def pc_sum(col) -> int:

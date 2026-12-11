@@ -1,0 +1,75 @@
+"""학습·점수용 행렬. 특징 표(aml.account_day_features)에 Neo4j 그래프 속성을 붙이고 시간으로 나눈다.
+
+그래프 속성은 계좌 단위라 특징 표에 복사하지 않고 여기서 붙인다. 커뮤니티는 번호가 돌릴 때마다
+바뀌므로 크기(community_size)만 쓴다. 라벨은 이 모듈이 아니라 labels.py가 붙인다.
+"""
+
+import logging
+from collections import Counter
+from dataclasses import dataclass
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+
+from aml_kg import lake
+from aml_kg.eval.split import EVAL_START
+from aml_kg.graph import store
+
+logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)  # 속성 없음 경고는 메시지로 대신
+
+TABLE = "account_day_features"
+DAY_COLUMNS = (
+    "cnt_out_day", "sum_out_day", "cnt_in_day", "sum_in_day", "n_counterparties_day",
+    "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h",
+)  # fmt: skip
+GRAPH_COLUMNS = ("pagerank", "community_size")
+GRAPH_QUERY = (
+    "MATCH (a:Account) WHERE a.pagerank IS NOT NULL"
+    " RETURN a.id AS id, a.pagerank AS pagerank, a.community AS c"
+)
+
+
+@dataclass(frozen=True)
+class Matrix:
+    keys: pa.Table  # account, day
+    x: np.ndarray
+    columns: tuple[str, ...]
+
+    @property
+    def is_eval(self) -> np.ndarray:
+        start = pa.scalar(EVAL_START.date(), pa.date32())
+        return pc.greater_equal(self.keys["day"], start).to_numpy(zero_copy_only=False)
+
+
+def graph_features(driver) -> pa.Table:
+    """계좌별 pagerank와 자기 커뮤니티 크기. GDS를 안 돌렸으면 0행."""
+    rows, _, _ = driver.execute_query(GRAPH_QUERY)
+    size = Counter(r["c"] for r in rows)
+    return pa.table(
+        {
+            "account": [r["id"] for r in rows],
+            "pagerank": pa.array([r["pagerank"] for r in rows], pa.float64()),
+            "community_size": pa.array([size[r["c"]] for r in rows], pa.int64()),
+        }
+    )
+
+
+def load(with_graph: bool, limit: int = 0) -> Matrix:
+    """특징 표(+그래프 속성)를 행렬로. limit > 0이면 앞 N행(표본)."""
+    feats = lake.read("aml", TABLE)
+    if limit:
+        feats = feats.slice(0, limit)
+    columns = DAY_COLUMNS
+    if with_graph:
+        driver = store.connect()
+        g = graph_features(driver)
+        driver.close()
+        if g.num_rows == 0:
+            raise SystemExit("Neo4j에 pagerank가 없다. `make gds`를 먼저 돌리거나 --no-graph")
+        feats = feats.join(g, "account", join_type="left outer")
+        columns = DAY_COLUMNS + GRAPH_COLUMNS
+    x = np.column_stack(
+        [feats[c].to_numpy(zero_copy_only=False).astype("float64") for c in columns]
+    )
+    return Matrix(feats.select(["account", "day"]), np.nan_to_num(x), columns)
