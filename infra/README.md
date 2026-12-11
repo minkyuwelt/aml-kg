@@ -76,9 +76,9 @@
 11. `make gds-check` → `gds 2.13.7`, 투영 메모리 상한(맥 107 MiB, SENT를 쌍으로 합치기 전 기준이라 실제는 더 작다), 대상 계좌 수(맥 511,822). `OK`. 상한이 힙 2g에 가까우면 compose의 `NEO4J_server_memory_heap_max__size`를 올린 뒤 `make up P=graph`.
 12. `make gds-sample` → 투영(맥: 계좌 511,822, 계좌 쌍 997,552) + 크기 상위 5 커뮤니티·PageRank 상위 5 계좌 표. 속성은 쓰지 않는다(미리 보기).
 13. `make gds` → Louvain·PageRank를 쓰고 끝 검증: `대상 계좌 = community 있음 = pagerank 있음`, `통과`(맥 14초, `docs/runs/2026-12-10-gds-mac.md`). 다시 돌리면 덮어쓴다. **거래를 다시 적재했으면 이것도 다시 돌린다.**
-14. `make up P=query` 뒤 `make features-check` → 거래 표 행 수·날짜 범위(맥 09-01~09-18)·달러 거래 비율·기존 표. `OK`.
+14. `make up P=query` 뒤 `make features-check` → 거래 표 행 수·날짜 범위(맥 09-01~09-24)·달러 거래 비율(맥 37%)·기존 표. `OK`. Trino가 안 떠 있으면 `make up P=query`.
 15. `make features-sample` → 첫 날짜 하루만 만들어 `쓴 행 = 기대(고유 계좌·날짜)`, `null 0`, `통과`. 전체 예상 시간이 찍힌다.
-16. `make features` → `aml.account_day_features` 전체(멱등, 매번 덮어씀). 끝 검증 `통과`. 거래를 다시 적재했으면 이것도 다시.
+16. `make features` → `aml.account_day_features` 전체(멱등, 매번 덮어씀). 끝 검증 `통과`(맥 934,638행, 4.8초). 거래를 다시 적재했으면 이것도 다시.
 
 ### 알아둘 것
 
