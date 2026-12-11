@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     tx_topic: str = "tx.raw"
     lakekeeper_uri: str = "http://localhost:8181/catalog"  # 컨테이너 안이면 lakekeeper:8181
     warehouse: str = "warehouse"
+    trino_host: str = "localhost"  # 컨테이너 안이면 trino
+    trino_port: int = 8080
     llm_base_url: str = "http://localhost:8090/v1"  # llama-server(맥, Docker 밖). 로컬 고정
     neo4j_uri: str = "bolt://localhost:7688"  # 맥 포트 7688. 컨테이너 안이면 neo4j:7687
     neo4j_user: str = "neo4j"
