@@ -92,3 +92,13 @@ def test_count_between_counts_transactions_not_rows():
 def test_events_between_counts_distinct_patterns():
     assert tiers.events_between(laundering(), date(2022, 9, 8), date(2022, 9, 12)) == 2
     assert tiers.events_between(laundering(), date(2022, 9, 12)) == 2
+
+
+def test_without_green_turns_green_into_yellow_only():
+    a = alerts()
+    tiered = a.set_column(4, "tier", tiers.assign(a["score"].to_numpy(), (0.45, 0.9)))
+    assert tiers.without_green(tiered)["tier"].to_pylist() == ["red"] + ["yellow"] * 6
+
+
+def test_bounds_are_ordered_constants():
+    assert all(0 < g < r <= 1 for g, r in tiers.BOUNDS.values())

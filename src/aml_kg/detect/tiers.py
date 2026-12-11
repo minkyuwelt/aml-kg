@@ -15,7 +15,11 @@ import pyarrow.compute as pc
 
 from aml_kg.eval.split import CHECK_START, EVAL_START
 
-BOUNDS: dict[str, tuple[float, float]] = {}  # model → (GREEN, RED). --fit 출력을 옮겨 적는다
+# model → (GREEN, RED). `tiers --fit` 출력을 옮겨 적는다. 실측: docs/runs/2026-12-11-tiers-mac.md
+BOUNDS: dict[str, tuple[float, float]] = {
+    "xgb_graph": (0.1934, 0.9532),
+    "xgb_tabular": (0.0939, 0.9598),  # 확인 기간 놓침 2건 → `tiers`가 green을 yellow로 바꿔 쓴다
+}
 MARGIN = 0.10  # GREEN = 보정 기간 사건별 최고 점수의 최솟값 × (1 - MARGIN)
 REVIEW_ONE_IN = 20  # green 20건에 1건(5%) 재검토
 MIN_EVENTS = 10  # 보정·확인 기간 각각 세탁 사건이 이보다 적으면 경계를 믿지 않는다
@@ -107,3 +111,9 @@ def events_between(days: pa.Table, start: date, end: date | None = None) -> int:
     d = days.filter(pc.is_valid(days["pattern_id"]))
     d = between(d.rename_columns([*d.column_names[:-1], "alert_date"]), start, end)
     return pc.count_distinct(d["pattern_id"]).as_py()
+
+
+def without_green(alerts: pa.Table) -> pa.Table:
+    """놓침이 있는 모델: green을 전부 yellow로(🟢 꺼짐). 표는 그대로 두고 tier 열만 바꾼다."""
+    tier = pc.if_else(pc.equal(alerts["tier"], "green"), "yellow", alerts["tier"])
+    return alerts.set_column(alerts.schema.get_field_index("tier"), "tier", tier)

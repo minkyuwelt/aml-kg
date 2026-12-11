@@ -13,7 +13,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 EVAL_START = datetime(2022, 9, 8)
-# 8단계: 평가 8일(09-08~15)을 보정 4일 / 확인 4일로 나눈 날. 09-16 뒤는 꼬리 1,108건뿐이다
+# 8단계: 보정 09-08~11(거래의 99.9%) / 확인 09-12~(꼬리 거래 1,108건, 그 안의 세탁 사건 72개)
 CHECK_START = datetime(2022, 9, 12)
 BUDGET_MULTIPLIERS = (0.5, 1, 2, 4)
 MAIN_BUDGET = 2
