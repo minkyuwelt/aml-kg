@@ -34,6 +34,10 @@ def connect() -> trino.dbapi.Connection:
             f"Trino 접속 실패({settings.trino_host}:{settings.trino_port}). "
             "`make up P=query` 뒤 다시 실행"
         ) from None
+    except trino.exceptions.TrinoQueryError as e:
+        if e.error_name != "SERVER_STARTING_UP":
+            raise
+        raise SystemExit("Trino가 아직 켜지는 중. 20초 뒤 다시 실행") from None
     return conn
 
 

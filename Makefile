@@ -21,8 +21,8 @@ check: ## 로컬 준비물 확인 (docker, uv, python, node, GPU)
 up: ## 프로필 켜기. 예: make up P=stream
 	$(COMPOSE) --profile $(P) up -d
 
-down: ## 전부 끄기 (볼륨은 유지)
-	$(COMPOSE) $(ALL) down
+down: ## 끄기 (볼륨은 유지). 예: make down P=query — P 없으면 전부
+	$(COMPOSE) $(if $(P),--profile $(P),$(ALL)) down
 
 nuke: ## 전부 끄고 볼륨까지 삭제 (데이터 사라짐, 확인 문구 있음)
 	@read -p "볼륨까지 지웁니다. 계속하려면 yes: " a && [ "$$a" = "yes" ] && $(COMPOSE) $(ALL) down -v
