@@ -25,4 +25,7 @@
 
 ## 결과·확인 방법
 `make features-smoke`(Flink, 유로 건 포함 6줄), `tests/test_features.py` 통합(유로 1건이 건수에만), `make detect-check`의
-"특징 표에 없는 세탁 사건"이 0. 맥 재실행 수치는 `docs/runs/2026-12-11-detect-xgb-mac.md`에 추가.
+"특징 표에 없는 세탁 사건"이 0.
+
+맥 재실행(`docs/runs/2026-12-11-detect-xgb-mac.md` "ADR 0010 뒤"): 없는 사건 108 → 0, 주 표 적중 xgb_graph 70 → 88/113(78%),
+xgb_tabular 71 → 72. 못 잡은 사건은 전부 "점수가 낮음"으로 바뀌어 남은 문제가 모델 쪽임이 분명해졌다.
