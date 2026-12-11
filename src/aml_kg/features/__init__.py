@@ -1,0 +1,94 @@
+"""특징 표(7단계 입력). (계좌, 날짜) 한 행 = 그날 요약 5열 + 24시간·2시간 창 4열(architecture 5.2).
+
+계산은 Trino가 하고 결과도 Trino가 Iceberg `aml.account_day_features`에 바로 쓴다(CREATE TABLE AS).
+정답(세탁 라벨)은 이 표에 없다. 학습 코드가 eval.tx_labels에서 따로 붙인다(safety 규칙).
+"""
+
+from datetime import date, timedelta
+from pathlib import Path
+
+import trino
+
+from aml_kg.settings import settings
+
+TABLE = "account_day_features"
+SQL = (Path(__file__).parent / "day_features.sql").read_text()
+COLUMNS = (
+    "account", "day", "cnt_out_day", "sum_out_day", "cnt_in_day", "sum_in_day",
+    "n_counterparties_day", "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h",
+)  # fmt: skip
+
+
+def connect() -> trino.dbapi.Connection:
+    return trino.dbapi.connect(
+        host=settings.trino_host, port=settings.trino_port, user="aml", catalog="lakekeeper",
+        schema="aml",
+    )  # fmt: skip
+
+
+def query(conn, sql: str) -> list[tuple]:
+    cur = conn.cursor()
+    cur.execute(sql)
+    return cur.fetchall()
+
+
+def where(first_day: date | None, days: int) -> str:
+    """표본은 첫 날짜부터 days일만. 전체는 true."""
+    if first_day is None:
+        return "true"
+    end = first_day + timedelta(days=days)
+    return f"ts < TIMESTAMP '{end} 00:00:00'"
+
+
+def check(conn) -> dict:
+    """거래 표 행 수·날짜 범위, 달러 거래 비율, 기존 특징 표 행 수. 쓰지 않는다."""
+    n, lo, hi, usd = query(
+        conn,
+        "SELECT count(*), min(date(ts)), max(date(ts)),"
+        " sum(CASE WHEN currency_paid = 'US Dollar' THEN 1 ELSE 0 END) FROM transactions",
+    )[0]
+    existing = query(conn, f"SELECT count(*) FROM {TABLE}")[0][0] if exists(conn) else 0
+    return {
+        "transactions": n, "날짜": f"{lo} ~ {hi}", "달러 거래(보낸 쪽)": f"{usd:,} ({usd / n:.0%})",
+        f"기존 {TABLE}": existing,
+    }  # fmt: skip
+
+
+def exists(conn) -> bool:
+    return any(r[0] == TABLE for r in query(conn, "SHOW TABLES"))
+
+
+def build(conn, first_day: date | None = None, days: int = 1, tx: str = "transactions",
+          table: str = TABLE) -> int:  # fmt: skip
+    """표를 지우고 다시 만든다(멱등). 쓴 행 수를 돌려준다."""
+    query(conn, f"DROP TABLE IF EXISTS {table}")
+    sql = SQL.replace("{where}", where(first_day, days)).replace("{tx}", tx)
+    return query(conn, f"CREATE TABLE {table} WITH (partitioning = ARRAY['day']) AS {sql}")[0][0]
+
+
+def expected(conn, first_day: date | None = None, days: int = 1) -> int:
+    """기대 행 수 = 달러 거래가 있는 고유 (계좌, 날짜) 수."""
+    w = where(first_day, days)
+    sql = f"""SELECT count(*) FROM (
+      SELECT concat(ltrim(from_bank, '0'), ':', from_account) a, date(ts) d FROM transactions
+        WHERE currency_paid = 'US Dollar' AND {w}
+      UNION SELECT concat(ltrim(to_bank, '0'), ':', to_account), date(ts) FROM transactions
+        WHERE currency_received = 'US Dollar' AND {w})"""
+    return query(conn, sql)[0][0]
+
+
+def summary(conn) -> dict:
+    """끝 검증 재료: 행 수, null 있는 행, 비율 열 범위, 날짜별 행 수 상위."""
+    nulls = " OR ".join(f"{c} IS NULL" for c in COLUMNS)
+    rows, bad, lo, hi = query(
+        conn,
+        f"SELECT count(*), sum(CASE WHEN {nulls} THEN 1 ELSE 0 END),"
+        f" min(rapid_out_ratio_2h), max(rapid_out_ratio_2h) FROM {TABLE}",
+    )[0]
+    return {"rows": rows, "null_rows": bad, "ratio_min": lo, "ratio_max": hi}
+
+
+def passed(s: dict, want: int) -> bool:
+    return (
+        s["rows"] == want > 0 and s["null_rows"] == 0 and 0 <= s["ratio_min"] <= s["ratio_max"] <= 1
+    )
