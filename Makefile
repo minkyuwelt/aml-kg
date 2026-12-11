@@ -162,10 +162,10 @@ detect-sample: ## XGBoost 표본: 앞 10만 행으로 학습·점수까지, aler
 detect-xgb: ## XGBoost 본 실행 → aml.alerts(model=xgb_graph). 10열만 쓰려면 make detect-xgb G=--no-graph
 	uv run --extra ml --extra graph aml-detect xgb $(G)
 
-tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~15, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular
+tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~11, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular
 	uv run --extra ml --extra graph aml-detect tiers --fit --model $(or $(M),xgb_graph)
 
-tiers: ## BOUNDS로 aml.alerts.tier 채우기 + 확인 기간(09-16~) 놓침 0 검증 (ADR 0011)
+tiers: ## BOUNDS로 aml.alerts.tier 채우기 + 확인 기간(09-12~) 놓침 0 검증 (ADR 0011)
 	uv run --extra ml --extra graph aml-detect tiers --model $(or $(M),xgb_graph)
 
 graph-count: ## Neo4j 라벨별 노드 수·관계 수

@@ -13,9 +13,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 EVAL_START = datetime(2022, 9, 8)
-CHECK_START = datetime(
-    2022, 9, 16
-)  # 8단계: 평가 기간을 보정(경계 정하기) / 확인(놓침 0 검증)으로 나눈 날
+# 8단계: 평가 8일(09-08~15)을 보정 4일 / 확인 4일로 나눈 날. 09-16 뒤는 꼬리 1,108건뿐이다
+CHECK_START = datetime(2022, 9, 12)
 BUDGET_MULTIPLIERS = (0.5, 1, 2, 4)
 MAIN_BUDGET = 2
 
