@@ -1,7 +1,7 @@
 """(계좌, 날짜) 라벨. eval.tx_labels를 읽는 유일한 탐지 모듈(safety 규칙: 라벨은 학습·평가 코드만).
 
 세탁 거래 한 건 → (보낸 계좌, 날짜)·(받은 계좌, 날짜) 둘 다 1. 그 외 (계좌, 날짜)는 0.
-달러 거래가 없는 (계좌, 날짜)는 특징 표에 행이 없어 모델이 못 본다. 그런 세탁 사건 수를 따로 센다.
+특징 표에 (계좌, 날짜) 행이 하나도 없는 세탁 사건은 모델이 못 본다. 그 수를 따로 센다(0이어야 정상).
 """
 
 import numpy as np
@@ -32,7 +32,7 @@ def attach(keys: pa.Table, laundering: pa.Table) -> np.ndarray:
 
 
 def unreachable_patterns(keys: pa.Table, laundering: pa.Table) -> int:
-    """세탁 사건 중 (계좌, 날짜)가 특징 표에 하나도 없는 사건 수(달러 외 거래만인 사건)."""
+    """세탁 사건 중 (계좌, 날짜)가 특징 표에 하나도 없는 사건 수."""
     have = keys.select(["account", "day"]).join(laundering, ["account", "day"], join_type="inner")
     reachable = set(pc.unique(have["pattern_id"]).to_pylist())
     every = set(pc.unique(laundering["pattern_id"]).to_pylist())

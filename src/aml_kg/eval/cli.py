@@ -145,9 +145,7 @@ def misses_cmd(model: Model = "xgb_graph") -> None:
     cols = ["사건", "종류", "거래(달러)", "특징 표 행", "최고 점수 / 등수"]
     console.print(_table(f"못 잡은 사건 {len(rows)}개 · 예산 {n:,} · {model}", cols, table))
     none = sum(r["feature_rows"] == 0 for r in rows)
-    console.print(
-        f"특징 표에 행이 없는 사건 {none}개(달러 외), 점수가 낮았던 사건 {len(rows) - none}개"
-    )
+    console.print(f"특징 표에 행이 없는 사건 {none}개, 점수가 낮았던 사건 {len(rows) - none}개")
 
 
 def _alerts_of(model: str):

@@ -111,7 +111,7 @@ flowchart LR
 {"account": "A", "window_end": "2022-09-03T14:02:00",
  "cnt_24h": 7, "sum_24h": 41200.00, "cnt_under_threshold_24h": 3, "rapid_out_ratio_2h": 0.98}
 ```
-창은 거래 시각(`ts`, 이벤트 시간) 기준 OVER 창("이 거래 앞 N시간"). `window_end` = 그 거래의 `ts`. 달러(`US Dollar`) 거래만 센다(통화를 섞지 않기 위해, 환율 변환은 범위 밖).
+창은 거래 시각(`ts`, 이벤트 시간) 기준 OVER 창("이 거래 앞 N시간"). `window_end` = 그 거래의 `ts`. 건수(`cnt_*`)는 전 통화를 세고 금액(`sum_*`, 문턱 건수, 비율)은 달러(`US Dollar`) 거래만 더한다(ADR 0010: 통화를 섞지 않되 사건을 빠뜨리지 않기 위해).
 
 | 열 | 뜻 |
 |---|---|
@@ -132,7 +132,7 @@ flowchart LR
 | `kyc_system_entities` | `entity_id` | — | country·direct 주체. 원본 이름, 합성 없음(ADR 0008) |
 | `sanctions` | `entity_id` | — | OpenSanctions `sanctions` 데이터셋의 Person·Company·Organization(target만). caption·생년·국적 첫 값·snapshot. `make sanctions` |
 | `sanction_names` | `(entity_id, name)` | — | 엔티티의 이름 1개 1행, kind = name/alias/weakAlias. 매칭은 이 표에 |
-| `account_day_features` | `(account, day)` | `day` | 7단계 입력(문제지). 그날 요약 5열(보낸·받은 건수·금액, 상대 계좌 수) + 24시간·2시간 창 4열(`acct.features`와 같은 정의, 그날 마지막 거래 시점 값). 달러 거래만, 라벨 없음. Trino가 계산해 바로 씀. `make features` |
+| `account_day_features` | `(account, day)` | `day` | 7단계 입력(문제지). 그날 요약 6열(보낸·받은 건수·금액, 상대 계좌 수, 달러 외 건수) + 24시간·2시간 창 4열(`acct.features`와 같은 정의, 그날 마지막 거래 시점 값). 건수는 전 통화, 금액은 달러만(ADR 0010). 라벨 없음. Trino가 계산해 바로 씀. `make features` |
 | `alerts` | `(model, account, alert_date)` | — | 평가 기간 (계좌, 날짜)마다 `score`, `tier`(8단계가 채움, 지금 null), `evidence_ids`(행 `feat:계좌:날짜` + 기여 상위 3열), `snapshot_id`(거래 표 스냅샷). `model`별로 덮어씀(`xgb_tabular` 9열 / `xgb_graph` 11열). ADR 0007 |
 | `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
 | `graph_errors` | `(stage, batch, node)` | — | SHACL 위반 노드(URI)·규칙 번호·경로·메시지. Neo4j에 안 들어간 것. `stage`(entities/transactions)별로 그 단계 적재기가 자기 행만 덮어씀 |

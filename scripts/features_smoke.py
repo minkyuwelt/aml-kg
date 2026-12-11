@@ -26,7 +26,7 @@ TX = [
     (timedelta(hours=1), A, X, "9800.00", "US Dollar"),
     (timedelta(hours=2), X, C, "10000.00", "US Dollar"),
     (timedelta(hours=2, minutes=30), C, X, "9900.00", "US Dollar"),
-    (timedelta(hours=3), A, X, "100.00", "Euro"),  # 달러 아님 → 안 셈
+    (timedelta(hours=3), A, X, "100.00", "Euro"),  # 달러 아님 → 건수엔 들고 금액엔 안 듦(ADR 0010)
     (timedelta(hours=25), A, X, "500.00", "US Dollar"),  # 첫 거래는 24시간 지나 빠짐
     (timedelta(hours=27), Z, Z, "1.00", "US Dollar"),  # 창 닫기용 (마지막)
 ]
@@ -36,7 +36,8 @@ EXPECTED = {
     (A, timedelta(hours=1)): (2, 19300.0, 2, 1.0),
     (C, timedelta(hours=2)): (0, 0.0, 0, 0.0),
     (C, timedelta(hours=2, minutes=30)): (1, 9900.0, 1, round(9900 / 19900, 4)),
-    (A, timedelta(hours=25)): (2, 10300.0, 1, 1.0),
+    (A, timedelta(hours=3)): (3, 19300.0, 2, 1.0),  # 유로 건은 cnt에만
+    (A, timedelta(hours=25)): (3, 10300.0, 1, 1.0),
 }
 
 

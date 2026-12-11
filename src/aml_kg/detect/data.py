@@ -21,7 +21,7 @@ logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)  # 속성 없�
 TABLE = "account_day_features"
 DAY_COLUMNS = (
     "cnt_out_day", "sum_out_day", "cnt_in_day", "sum_in_day", "n_counterparties_day",
-    "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h",
+    "cnt_non_usd_day", "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h",
 )  # fmt: skip
 GRAPH_COLUMNS = ("pagerank", "community_size")
 GRAPH_QUERY = (
