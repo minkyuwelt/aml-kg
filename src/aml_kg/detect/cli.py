@@ -133,6 +133,8 @@ def tiers_cmd(model: ModelName = "xgb_graph", fit: Fit = False) -> None:
             f"{g:.3f} ({s:.0%})"
             for g, s in (tiers.green_if_missing(alerts, laundering, k) for k in (1, 2))
         )
+    elif missed:
+        rows["aml.alerts (green → yellow)"] = xgb.publish(tiers.without_green(tiered), model)
     else:
         rows["aml.alerts"] = xgb.publish(tiered, model)
     console.print(_table(f"구간 ({time.time() - t0:,.1f}s{', 미리 보기' if fit else ''})", rows))
@@ -143,7 +145,7 @@ def tiers_cmd(model: ModelName = "xgb_graph", fit: Fit = False) -> None:
         )
     else:
         console.print(
-            "[green]통과[/]" if not missed else "[red]미달: 🟢를 켤 수 없다. 전부 🟡로 두고 기록[/]"
+            "[green]통과[/]" if not missed else "[red]미달: 🟢를 켤 수 없다. green은 yellow로[/]"
         )
     raise typer.Exit(0 if enough and not missed else 1)
 

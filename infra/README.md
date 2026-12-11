@@ -82,8 +82,8 @@
 17. `make down P=query` → `make up P=graph` → `make detect-check` → 학습/평가 행 수, 라벨 1 수, 특징 열 12, 특징 표에 없는 세탁 사건 수(0이어야 정상). `OK`. Neo4j에 `pagerank`가 없으면 `make gds` 먼저(또는 `G=--no-graph`로 10열만).
 18. `make detect-sample` → 앞 10만 행으로 학습·점수(쓰지 않음). `경보 행 = 평가 행`, 점수 0~1, 중요도 상위 5, `통과`.
 19. `make detect-xgb` → 전체 학습 → `aml.alerts`(model = xgb_graph). 이어서 `make eval-hit A=--model=xgb_graph`로 패턴별 적중률 표. 비교군은 `make detect-xgb G=--no-graph` 뒤 `make eval-hit A=--model=xgb_tabular`. 못 잡은 사건은 `make eval-misses A=--model=xgb_graph`(특징 표 행 0 = 시험지에 없던 사건, ADR 0010 뒤에는 0이어야 정상).
-20. `make tiers-fit` → 보정 기간(09-08~11)에서 GREEN·RED를 계산해 미리 보기(구간별 비율, 확인 기간 전부 🟢인 세탁 사건 수). 쓰지 않는다. 출력된 두 값을 `src/aml_kg/detect/tiers.py`의 `BOUNDS`에 적는 것은 코드 수정(PR)이다(ADR 0011).
-21. `make tiers` → `BOUNDS`로 `aml.alerts.tier`를 채우고 확인 기간(09-12~) 놓침 0을 검증. 끝줄 `통과`. `미달`이면 🟢를 켤 수 없는 모델이고, 그 숫자를 `docs/runs/`에 그대로 적는다. 비교군은 `M=xgb_tabular`.
+20. `make tiers-fit` → 보정 기간(09-08~11, `--fit`이 보정/확인 세탁 사건 수를 먼저 보여 준다)에서 GREEN·RED를 계산해 미리 보기(구간별 비율, 확인 기간 전부 🟢인 세탁 사건 수). 쓰지 않는다. 출력된 두 값을 `src/aml_kg/detect/tiers.py`의 `BOUNDS`에 적는 것은 코드 수정(PR)이다(ADR 0011).
+21. `make tiers` → `BOUNDS`로 `aml.alerts.tier`를 채우고 확인 기간(09-12~, 꼬리의 세탁 사건 72개) 놓침 0을 검증. 끝줄 `통과`. `미달`이면 green을 yellow로 바꿔 쓰고(🟢 꺼짐) 그 숫자를 `docs/runs/`에 적는다. 비교군은 `M=xgb_tabular`.
 
 ### 알아둘 것
 
