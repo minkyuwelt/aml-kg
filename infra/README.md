@@ -79,6 +79,9 @@
 14. `make up P=query` 뒤 `make features-check` → 거래 표 행 수·날짜 범위(맥 09-01~09-24)·달러 거래 비율(맥 37%)·기존 표. `OK`. Trino가 안 떠 있으면 `make up P=query`.
 15. `make features-sample` → 첫 날짜 하루만 만들어 `쓴 행 = 기대(고유 계좌·날짜)`, `null 0`, `통과`. 전체 예상 시간이 찍힌다.
 16. `make features` → `aml.account_day_features` 전체(멱등, 매번 덮어씀). 끝 검증 `통과`(맥 934,638행, 4.8초). 거래를 다시 적재했으면 이것도 다시.
+17. `make down P=query` → `make up P=graph` → `make detect-check` → 학습/평가 행 수, 라벨 1 수, 특징 열 11, 특징 표에 없는 세탁 사건 수. `OK`. Neo4j에 `pagerank`가 없으면 `make gds` 먼저(또는 `G=--no-graph`로 9열만).
+18. `make detect-sample` → 앞 10만 행으로 학습·점수(쓰지 않음). `경보 행 = 평가 행`, 점수 0~1, 중요도 상위 5, `통과`.
+19. `make detect-xgb` → 전체 학습 → `aml.alerts`(model = xgb_graph). 이어서 `make eval-hit A=--model=xgb_graph`로 패턴별 적중률 표. 비교군은 `make detect-xgb G=--no-graph` 뒤 `make eval-hit A=--model=xgb_tabular`.
 
 ### 알아둘 것
 
