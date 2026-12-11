@@ -7,6 +7,7 @@
 
 import math
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -89,3 +90,60 @@ def report(split: Split, alerts: pa.Table, days: pa.Table) -> dict:
         "all": by_type(split, hits[MAIN_BUDGET], exclude_straddling=False),
         "budgets": {m: by_type(split, h, exclude_straddling=True)[-1] for m, h in hits.items()},
     }
+
+
+def ranked(alerts: pa.Table) -> pa.Table:
+    """평가 기간 경보에 점수 순 등수(1부터)를 붙인다."""
+    a = select(alerts, alerts.num_rows)
+    return a.append_column("rank", pa.array(np.arange(1, a.num_rows + 1)))
+
+
+def usd_tx(labels: pa.Table, tx: pa.Table) -> pa.Table:
+    """사건별 세탁 거래 수와 그중 달러 거래 수(보낸 쪽 또는 받은 쪽이 달러)."""
+    rows = labels.filter(labels["is_laundering"]).join(tx, "tx_id")
+    usd = pc.or_(
+        pc.equal(rows["currency_paid"], "US Dollar"),
+        pc.equal(rows["currency_received"], "US Dollar"),
+    )
+    rows = rows.append_column("usd", pc.cast(usd, pa.int64()))
+    return rows.group_by("pattern_id").aggregate([("tx_id", "count"), ("usd", "sum")])
+
+
+def misses(split: Split, alerts: pa.Table, days: pa.Table, feature_keys: pa.Table,
+           usd: pa.Table) -> list[dict]:  # fmt: skip
+    """주 예산에서 못 잡은 평가 사건마다: 종류, 걸침, 거래(달러), 특징 표 행, 최고 점수·등수.
+
+    특징 표 행 0 → 시험지에 없음(달러 외). 행은 있는데 등수가 예산 밖 → 모델이 낮게 봄.
+    """
+    n = split.budgets[MAIN_BUDGET]
+    hit = hit_patterns(select(alerts, n), days)
+    p = split.patterns.filter(split.patterns["in_eval"]).to_pylist()
+    keys = feature_keys.select(["account", "day"])
+    in_feats = days.join(keys, ["account", "day"], join_type="inner").group_by("pattern_id")
+    feat_rows = {
+        r["pattern_id"]: r["account_count"]
+        for r in in_feats.aggregate([("account", "count")]).to_pylist()
+    }
+    r = (
+        ranked(alerts)
+        .select(["account", "alert_date", "score", "rank"])
+        .rename_columns(["account", "day", "score", "rank"])
+    )
+    best = days.join(r, ["account", "day"], join_type="inner").group_by("pattern_id")
+    best = {
+        x["pattern_id"]: x for x in best.aggregate([("score", "max"), ("rank", "min")]).to_pylist()
+    }
+    usd_by = {x["pattern_id"]: x for x in usd.to_pylist()}
+    out = []
+    for pat in p:
+        pid = pat["pattern_id"]
+        if pid in hit:
+            continue
+        b, u = best.get(pid), usd_by.get(pid, {})
+        out.append({
+            "pattern_id": pid, "pattern_type": pat["pattern_type"], "straddles": pat["straddles"],
+            "tx": u.get("tx_id_count", 0), "usd_tx": u.get("usd_sum", 0),
+            "feature_rows": feat_rows.get(pid, 0),
+            "best_score": b["score_max"] if b else None, "best_rank": b["rank_min"] if b else None,
+        })  # fmt: skip
+    return sorted(out, key=lambda x: (x["pattern_type"], x["pattern_id"]))

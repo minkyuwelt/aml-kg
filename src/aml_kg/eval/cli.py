@@ -2,6 +2,7 @@
 
 split     eval.tx_labels·eval.patterns·aml.transactions(ts)를 읽어 분할 결과와 경보 예산을 표로.
 hit-rate  경보 표(parquet 또는 aml.alerts)를 받아 패턴별 사건 적중률@예산 주 표·보조 표(ADR 0009).
+misses    주 예산에서 못 잡은 사건마다 거래(달러)·특징 표 행·최고 점수·등수. "왜 못 잡았나"용.
 """
 
 import time
@@ -117,6 +118,36 @@ def hit_rate_cmd(alerts: Alerts = "", model: Model = "xgb_graph") -> None:
                for row in [_hit_rows([row])[0]]]  # fmt: skip
     console.print(_table("예산별 전체 적중률 (걸침 제외)", ["예산", *cols[1:]], budgets))
     console.print(f"[green]OK[/] {time.perf_counter() - t0:.1f}s")
+
+
+@app.command("misses")
+def misses_cmd(model: Model = "xgb_graph") -> None:
+    """주 예산(2배)에서 못 잡은 평가 사건 목록. 특징 표 행 0이면 시험지에 없던 사건."""
+    a = _alerts_of(model)
+    labels = lake.read("eval", "tx_labels")
+    tx = lake.read("aml", "transactions", TX_COLUMNS + ("currency_paid", "currency_received"))
+    s = split(labels, lake.read("eval", "patterns"), tx.select(["tx_id", "ts"]))
+    feats = lake.read("aml", "account_day_features", ("account", "day"))
+    rows = hit_rate.misses(
+        s, a, hit_rate.laundering_days(labels, tx), feats, hit_rate.usd_tx(labels, tx)
+    )
+    n = s.budgets[MAIN_BUDGET]
+    table = [
+        [
+            f"{r['pattern_id']}{' (걸침)' if r['straddles'] else ''}",
+            r["pattern_type"],
+            f"{r['tx']} ({r['usd_tx']})",
+            r["feature_rows"],
+            "-" if r["best_score"] is None else f"{r['best_score']:.3f} / {r['best_rank']:,}등",
+        ]  # fmt: skip
+        for r in rows
+    ]
+    cols = ["사건", "종류", "거래(달러)", "특징 표 행", "최고 점수 / 등수"]
+    console.print(_table(f"못 잡은 사건 {len(rows)}개 · 예산 {n:,} · {model}", cols, table))
+    none = sum(r["feature_rows"] == 0 for r in rows)
+    console.print(
+        f"특징 표에 행이 없는 사건 {none}개(달러 외), 점수가 낮았던 사건 {len(rows) - none}개"
+    )
 
 
 def _alerts_of(model: str):

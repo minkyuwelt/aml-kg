@@ -8,12 +8,19 @@ Lakekeeper가 내려주는 S3 주소가 `seaweedfs:8333`이라 맥에서는 /etc
 import pyarrow as pa
 from pyiceberg.catalog import Catalog, load_catalog
 from pyiceberg.expressions import AlwaysTrue
+from requests.exceptions import ConnectionError
 
 from aml_kg.settings import settings
 
 
 def catalog() -> Catalog:
-    return load_catalog("lakekeeper", uri=settings.lakekeeper_uri, warehouse=settings.warehouse)
+    """Lakekeeper 카탈로그. 안 떠 있으면 traceback 대신 한 줄(stream 프로필)."""
+    try:
+        return load_catalog("lakekeeper", uri=settings.lakekeeper_uri, warehouse=settings.warehouse)
+    except ConnectionError:
+        raise SystemExit(
+            f"창고 접속 실패({settings.lakekeeper_uri}). `make up P=stream` 뒤 다시 실행"
+        ) from None
 
 
 def overwrite(cat: Catalog, namespace: str, name: str, data: pa.Table, where: str = "") -> str:
