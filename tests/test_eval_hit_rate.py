@@ -87,3 +87,42 @@ def test_wilson_bounds():
     assert 0.0 < low < 0.5 < high < 1.0
     assert hit_rate.wilson(0, 0) == (0.0, 1.0)
     assert hit_rate.wilson(5, 5)[1] == 1.0
+
+
+def test_misses_separates_unreachable_from_low_score():
+    labels, patterns, tx = fixtures()
+    tx = tx.append_column("currency_paid", pa.array(["US Dollar"] * 5 + ["Euro"]))
+    tx = tx.append_column(
+        "currency_received",
+        pa.array(["US Dollar", "US Dollar", "US Dollar", "Euro", "Euro", "Euro"]),
+    )
+    s = split(labels, patterns, tx.select(["tx_id", "ts"]))
+    days = hit_rate.laundering_days(labels, tx)
+    # 예산 6건이라 경보 전부 선택. 사건 3(20:C)·2(10:B, 걸침) 적중, 사건 4(20:D)는 경보 없음
+    a = alerts([("20:C", 10, 0.9), ("10:B", 8, 0.1)])
+    feats = pa.table(
+        {
+            "account": ["20:C", "10:B"],
+            "day": pa.array([date(2022, 9, 10), date(2022, 9, 8)], pa.date32()),
+        }
+    )
+    rows = hit_rate.misses(s, a, days, feats, hit_rate.usd_tx(labels, tx))
+    by_id = {r["pattern_id"]: r for r in rows}
+    assert set(by_id) == {4}  # 사건 2는 10:B 09-08 경보로 적중, 사건 3 적중
+    assert by_id[4]["feature_rows"] == 0 and by_id[4]["best_score"] is None  # 시험지에 없음
+    assert (by_id[4]["tx"], by_id[4]["usd_tx"]) == (1, 1)
+
+
+def test_misses_reports_best_rank_when_scored_low():
+    labels, patterns, tx = fixtures()
+    tx = tx.append_column("currency_paid", pa.array(["US Dollar"] * 6))
+    tx = tx.append_column("currency_received", pa.array(["US Dollar"] * 6))
+    s = split(labels, patterns, tx.select(["tx_id", "ts"]))
+    days = hit_rate.laundering_days(labels, tx)
+    # 예산 6건보다 많은 경보 7건. 사건 4의 20:D 09-12는 점수 최하위(7등)라 예산 밖
+    a = alerts([(f"99:{i}", 9, 0.9 - i / 100) for i in range(6)] + [("20:D", 12, 0.01)])
+    feats = pa.table({"account": ["20:D"], "day": pa.array([date(2022, 9, 12)], pa.date32())})
+    rows = {
+        r["pattern_id"]: r for r in hit_rate.misses(s, a, days, feats, hit_rate.usd_tx(labels, tx))
+    }
+    assert rows[4]["feature_rows"] == 1 and rows[4]["best_rank"] == 7

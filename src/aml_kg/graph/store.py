@@ -1,6 +1,7 @@
 """Neo4j 쓰기. 전부 MERGE라 두 번 돌려도 같다(멱등). 주소·비밀번호는 settings.neo4j_*."""
 
 from neo4j import Driver, GraphDatabase
+from neo4j.exceptions import ServiceUnavailable
 
 from aml_kg.graph.rdf import Batch
 from aml_kg.settings import settings
@@ -58,10 +59,16 @@ def sent_row(row: dict) -> dict:
 
 
 def connect() -> Driver:
+    """Neo4j 드라이버. 안 떠 있으면 traceback 대신 한 줄(graph 프로필)."""
     driver = GraphDatabase.driver(
         settings.neo4j_uri, auth=(settings.neo4j_user, settings.neo4j_password)
     )
-    driver.verify_connectivity()
+    try:
+        driver.verify_connectivity()
+    except ServiceUnavailable:
+        raise SystemExit(
+            f"Neo4j 접속 실패({settings.neo4j_uri}). `make up P=graph` 뒤 다시 실행"
+        ) from None
     return driver
 
 

@@ -4,6 +4,8 @@
 구간(tier)은 8단계가 채운다(지금은 null). snapshot_id는 거래 표의 현재 스냅샷.
 """
 
+import warnings
+
 import numpy as np
 import pyarrow as pa
 import xgboost as xgb
@@ -71,7 +73,9 @@ def importance(model, columns: tuple[str, ...]) -> dict[str, float]:
 
 def publish(table: pa.Table, name: str) -> str:
     """aml.alerts에서 이 모델 행만 덮어쓴다."""
-    return lake.overwrite(lake.catalog(), "aml", "alerts", table, where=f"model = '{name}'")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # 첫 쓰기면 pyiceberg가 "지울 행 없음" 경고를 낸다
+        return lake.overwrite(lake.catalog(), "aml", "alerts", table, where=f"model = '{name}'")
 
 
 def tx_snapshot_id() -> int:
