@@ -52,13 +52,17 @@ CREATE TABLE acct_features (
   'value.json.timestamp-format.standard' = 'ISO-8601'
 );
 
--- 거래 한 건을 계좌 기준 두 줄로 편다. 통화를 섞지 않기 위해 달러 거래만 센다.
+-- 거래 한 건을 계좌 기준 두 줄로 편다. 건수는 전 통화를 세고, 금액은 달러만 더한다(ADR 0010).
+-- 달러 외 거래의 금액은 0으로 두어 통화를 섞지 않는다.
 CREATE TEMPORARY VIEW legs AS
-SELECT from_account AS account, ts, 1 AS is_out, amount_paid AS amt_out, CAST(0 AS DECIMAL(18, 2)) AS amt_in
-FROM tx_raw WHERE tx_id IS NOT NULL AND currency_paid = 'US Dollar'
+SELECT from_account AS account, ts, 1 AS is_out,
+  CASE WHEN currency_paid = 'US Dollar' THEN amount_paid ELSE CAST(0 AS DECIMAL(18, 2)) END AS amt_out,
+  CAST(0 AS DECIMAL(18, 2)) AS amt_in
+FROM tx_raw WHERE tx_id IS NOT NULL
 UNION ALL
-SELECT to_account, ts, 0, CAST(0 AS DECIMAL(18, 2)), amount_received
-FROM tx_raw WHERE tx_id IS NOT NULL AND currency_received = 'US Dollar';
+SELECT to_account, ts, 0, CAST(0 AS DECIMAL(18, 2)),
+  CASE WHEN currency_received = 'US Dollar' THEN amount_received ELSE CAST(0 AS DECIMAL(18, 2)) END
+FROM tx_raw WHERE tx_id IS NOT NULL;
 
 -- Flink는 SELECT 하나에 창 하나만 허용해 2시간 창을 먼저, 24시간 창을 바깥에서 센다.
 CREATE TEMPORARY VIEW with_2h AS

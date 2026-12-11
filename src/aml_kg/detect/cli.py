@@ -60,7 +60,7 @@ def xgb_cmd(check_only: Check = False, sample: Sample = False, graph: Graph = Tr
         "모델": name, "행(학습 / 평가)": f"{(~is_eval).sum():,} / {is_eval.sum():,}",
         "라벨 1(학습 / 평가)": f"{int(y[~is_eval].sum()):,} / {int(y[is_eval].sum()):,}",
         "특징 열": len(m.columns),
-        "특징 표에 없는 세탁 사건(달러 외)": labels.unreachable_patterns(m.keys, laundering),
+        "특징 표에 없는 세탁 사건": labels.unreachable_patterns(m.keys, laundering),
     }  # fmt: skip
     console.print(_table("사전 점검", info))
     if check_only:

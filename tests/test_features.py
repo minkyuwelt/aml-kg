@@ -23,18 +23,22 @@ def test_passed_needs_exact_rows_no_nulls_ratio_in_unit_interval():
 
 @pytest.mark.integration
 def test_window_crosses_midnight_like_flink():
-    """10:A: 09-01 23:00 송금, 09-02 01:00 9,500 송금, 02:30 수금. 24시간 창에 전날 거래가 든다."""
+    """10:A: 09-01 23:00 송금, 09-02 01:00 9,500 송금, 02:30 수금, 03:00 유로 송금.
+
+    24시간 창에 전날 거래가 들고, 유로 건은 건수에만 들고 금액에는 안 든다(ADR 0010).
+    """
     conn = features.connect()
     tx = "t_features_tx"
     features.query(conn, f"DROP TABLE IF EXISTS {tx}")
     features.query(
         conn,
         f"""CREATE TABLE {tx} AS SELECT t.*, amount AS amount_paid, amount AS amount_received,
-          'US Dollar' AS currency_paid, 'US Dollar' AS currency_received FROM (VALUES
-          (TIMESTAMP '2022-09-01 23:00:00', '010', 'A', '011', 'B', DECIMAL '100.00'),
-          (TIMESTAMP '2022-09-02 01:00:00', '010', 'A', '011', 'C', DECIMAL '9500.00'),
-          (TIMESTAMP '2022-09-02 02:30:00', '011', 'B', '010', 'A', DECIMAL '50.00')
-        ) AS t(ts, from_bank, from_account, to_bank, to_account, amount)""",
+          cur AS currency_paid, cur AS currency_received FROM (VALUES
+          (TIMESTAMP '2022-09-01 23:00:00', '010', 'A', '011', 'B', DECIMAL '100.00', 'US Dollar'),
+          (TIMESTAMP '2022-09-02 01:00:00', '010', 'A', '011', 'C', DECIMAL '9500.00', 'US Dollar'),
+          (TIMESTAMP '2022-09-02 02:30:00', '011', 'B', '010', 'A', DECIMAL '50.00', 'US Dollar'),
+          (TIMESTAMP '2022-09-02 03:00:00', '010', 'A', '011', 'D', DECIMAL '700.00', 'Euro')
+        ) AS t(ts, from_bank, from_account, to_bank, to_account, amount, cur)""",
     )
     try:
         n = features.build(conn, tx=tx, table="t_features")
@@ -42,12 +46,24 @@ def test_window_crosses_midnight_like_flink():
             (r[0], r[1]): r[2:]
             for r in features.query(conn, "SELECT * FROM t_features ORDER BY account, day")
         }
-        assert n == 5  # 10:A 두 날 + 11:B 두 날 + 11:C 하루
+        assert n == 6  # 10:A 두 날 + 11:B 두 날 + 11:C + 11:D(유로만, 건수로 행이 생긴다)
     finally:
         features.query(conn, f"DROP TABLE IF EXISTS {tx}")
         features.query(conn, "DROP TABLE IF EXISTS t_features")
     a2 = rows[("10:A", date(2022, 9, 2))]
-    assert tuple(map(float, a2[:5])) == (1, 9500, 1, 50, 2)  # 그날 요약
-    assert tuple(map(float, a2[5:8])) == (2, 9600, 1)  # 24시간 창: 전날 23:00 송금 포함
-    assert abs(a2[8] - 9500 / 9550) < 1e-5  # 2시간 창: 01:00 송금 + 02:30 수금(소수 6자리)
-    assert tuple(map(float, rows[("10:A", date(2022, 9, 1))][5:9])) == (1, 100, 0, 1.0)
+    assert tuple(map(float, a2[:6])) == (
+        2,
+        9500,
+        1,
+        50,
+        3,
+        1,
+    )  # 요약: 유로 건은 건수·상대·non_usd에만
+    assert tuple(map(float, a2[6:9])) == (
+        3,
+        9600,
+        1,
+    )  # 24시간 창(마지막 03:00 기준): 건수 3, 금액 달러만
+    assert abs(a2[9] - 9500 / 9550) < 1e-5  # 2시간 창(01:00~03:00): 달러 송금 9,500 + 수금 50
+    assert tuple(map(float, rows[("10:A", date(2022, 9, 1))][6:10])) == (1, 100, 0, 1.0)
+    assert tuple(map(float, rows[("11:D", date(2022, 9, 2))][:6])) == (0, 0, 1, 0, 1, 1)
