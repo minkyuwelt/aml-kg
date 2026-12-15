@@ -20,8 +20,9 @@ SCATTER-GATHER 11/14 등이 모양 패턴이다. 기술 선정(docs/tech-stack.m
 4. **기간 전체로 한 번 계산하는 계좌 고정값**이며 Neo4j `Account.garg_*`에 저장한다(pagerank와 같은 자리, 콘솔이 보여 줄 수 있다).
    거래 쌍은 창고 거래 표에서 읽고 networkx로 계산한다(GDS에 이 알고리즘이 없다). 1만 계좌마다 parquet 체크포인트, `--resume`.
 5. **모델 `xgb_garg`** = 특징 표 10열 + GDS 2열 + GARG 16열 = 28열. 채점(ADR 0009)·경계 절차(ADR 0011)는 기준선과 같다.
-6. **채택 규칙(결과 보기 전 고정)**: 주 표 적중이 88을 넘거나 🟢 비율이 57.3%를 넘으면 기본 모델 교체 후보. 둘 다 아니면
-   "모양 특징은 이 데이터에서 효과 없음"으로 기록하고 GNN으로 간다. 패턴별 표에서 SCATTER-GATHER·GATHER-SCATTER·BIPARTITE 줄을
+6. **채택 규칙**: 주 표 적중 **그리고** 🟢 비율이 **둘 다** 기준선(88/113, 57.3%) 이상일 때만 기본 모델 교체 후보. 하나라도
+   후퇴하면 교체하지 않고 기록한다. (처음엔 "넘거나"로 적었다가 결과를 본 뒤 정정했다. 적중은 오르고 🟢는 반토막 난 경우를
+   가정하지 못한 설계 허점이며, 🟢 비율이 조사관 업무량을 줄이는 핵심 숫자이므로 둘 다를 요구하는 것이 맞다.) 패턴별 표에서 SCATTER-GATHER·GATHER-SCATTER·BIPARTITE 줄을
    따로 본다(논문에서 스캐터·개더 AUC-PR 0.04% → 32%).
 
 ## 이유
@@ -41,4 +42,10 @@ SCATTER-GATHER 11/14 등이 모양 패턴이다. 기술 선정(docs/tech-stack.m
 ## 결과·확인 방법
 `make garg-check`(허브 손실 사건 수) → `make garg-sample`(1만 계좌 시간) → `make garg`(끝 검증: 쓴 계좌 = 그래프 계좌, 점수 범위
 -1~1) → `make detect-xgb G=--garg` → `make eval-hit A=--model=xgb_garg` → `make tiers-fit M=xgb_garg`. 장난감 테스트
-`tests/test_detect_garg.py`(교과서 스머핑 1점, 허브 규칙, 사건 손실 집계). 맥 수치는 `docs/runs/`에.
+`tests/test_detect_garg.py`(교과서 스머핑 1점, 허브 규칙, 사건 손실 집계).
+
+맥 실측(2026-12-15, `docs/runs/2026-12-15-garg-mac.md`): 계산 1분 25초, 허브 3,902개 제거(닿는 사건 118, 사라진 사건 0), 점수 1.0인
+계좌 27%. **xgb_garg 주 표 94/113(83%)로 기준선 88을 넘었고** BIPARTITE 9→13, SCATTER-GATHER 11→12가 올랐다. 그러나 **🟢는
+57.3% → 32.6%로 후퇴**. 원인은 사건 335(CYCLE, 거래 2건) 하나의 최고 점수가 0.055로 떨어진 것(기준선은 0.479). 이 하나를 허용하면
+🟢 68%. 규칙대로 **기본 모델은 xgb_graph 유지**, xgb_garg는 비교군으로 기록. 다음 실험: 허브에 닿은 계좌의 garg 열을 0 대신
+결측으로 두고 `garg_is_hub` 열을 추가해 335가 올라오는지 본다.
