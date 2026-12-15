@@ -1,6 +1,8 @@
 """탐지 CLI. 예: uv run aml-detect xgb --sample (make detect-sample)
 
-xgb  XGBoost 기준선. --no-graph면 특징 표 9열만(xgb_tabular), 기본은 Neo4j 속성 2열 추가(xgb_graph).
+xgb  XGBoost 기준선. --no-graph면 특징 표 10열만(xgb_tabular), 기본은 그래프 2열 추가(xgb_graph).
+     --garg면 GARG 16열까지(xgb_garg, 비교군 2).
+garg GARG-AML식 모양 특징 16열 → Neo4j Account.garg_* (ADR 0012). --check / --sample / --resume
      --check   특징 표·라벨·Neo4j 속성 수만 보고 끝(쓰지 않음)
      --sample  앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
 tiers aml.alerts의 tier를 코드 상수 경계(detect/tiers.py BOUNDS)로 채운다(ADR 0011).
@@ -13,11 +15,13 @@ from typing import Annotated
 import pyarrow.compute as pc
 import typer
 from rich.console import Console
+from rich.progress import Progress
 from rich.table import Table
 
 from aml_kg import lake
-from aml_kg.detect import data, labels, tiers, xgb
+from aml_kg.detect import data, garg, labels, tiers, xgb
 from aml_kg.eval.split import CHECK_START, EVAL_START
+from aml_kg.graph import store
 
 app = typer.Typer(add_completion=False)
 console = Console()
@@ -27,6 +31,8 @@ Graph = Annotated[
     bool, typer.Option("--graph/--no-graph", help="Neo4j pagerank·커뮤니티 크기 포함")
 ]
 Fit = Annotated[bool, typer.Option("--fit", help="보정 기간에서 경계값 계산·출력만")]
+Garg = Annotated[bool, typer.Option("--garg", help="GARG 16열 추가(xgb_garg). --graph 필요")]
+Resume = Annotated[bool, typer.Option("--resume", help="data/garg 체크포인트에서 이어서")]
 ModelName = Annotated[str, typer.Option("--model", help="aml.alerts의 model")]
 SAMPLE_ROWS = 100_000
 
@@ -54,12 +60,16 @@ def main() -> None:
 
 
 @app.command("xgb")
-def xgb_cmd(check_only: Check = False, sample: Sample = False, graph: Graph = True) -> None:
+def xgb_cmd(
+    check_only: Check = False, sample: Sample = False, graph: Graph = True, with_garg: Garg = False
+) -> None:
     """XGBoost로 평가 기간 (계좌, 날짜) 점수를 매겨 aml.alerts에 쓴다. make features 뒤에."""
     t0 = time.time()
-    name = "xgb_graph" if graph else "xgb_tabular"
+    if with_garg and not graph:
+        raise SystemExit("--garg는 --graph와 함께")
+    name = "xgb_garg" if with_garg else "xgb_graph" if graph else "xgb_tabular"
     with console.status("특징 표·라벨 읽는 중"):
-        m = data.load(graph, SAMPLE_ROWS if sample else 0)
+        m = data.load(graph, SAMPLE_ROWS if sample else 0, with_garg)
         laundering = labels.laundering_keys()
         y = labels.attach(m.keys, laundering)
     is_eval = m.is_eval
@@ -161,3 +171,59 @@ def _alerts_of(model: str):
 def _calib_check(alerts) -> str:
     calib = tiers.between(alerts, EVAL_START.date(), CHECK_START.date()).num_rows
     return f"{calib:,} / {alerts.num_rows - calib:,}"
+
+
+@app.command("garg")
+def garg_cmd(check_only: Check = False, sample: Sample = False, resume: Resume = False) -> None:
+    """거래 쌍 → 무방향 그래프(허브 1% 제거) → 계좌별 GARG 16열 → Neo4j. stream + graph 프로필."""
+    t0 = time.time()
+    with console.status("거래 쌍·라벨 읽는 중"):
+        p = garg.pairs()
+        g, hubs = garg.build_graph(p)
+        touched, gone = garg.hub_impact(hubs, labels.laundering_keys())
+    done = garg.done_nodes() if resume else set()
+    todo = [n for n in g.nodes if n not in done]
+    info = {
+        "거래 쌍(고유, 자기 제외)": p.num_rows,
+        "계좌 / 간선(허브 제거 뒤)": f"{g.number_of_nodes():,} / {g.number_of_edges():,}",
+        f"제거된 허브(차수 상위 {garg.HUB_QUANTILE:.0%})": len(hubs),
+        "허브에 닿는 세탁 사건 / 전부 허브인 사건": f"{touched:,} / {gone:,}",
+        "체크포인트에 있는 계좌 / 남은 계좌": f"{len(done):,} / {len(todo):,}",
+    }  # fmt: skip
+    console.print(_table("사전 점검", info))
+    if check_only:
+        store.connect().close()
+        return console.print("[green]OK[/]")
+    if sample:
+        todo = todo[: SAMPLE_ROWS // 10]
+    with Progress(console=console) as bar:
+        task = bar.add_task("블록 밀도", total=len(todo))
+        measured = garg.measure(g, todo, save=not sample, progress=lambda n: bar.advance(task, n))
+    secs = time.time() - t0
+    if sample:
+        est = secs / max(len(todo), 1) * g.number_of_nodes()
+        console.print(
+            _table(f"표본 ({secs:,.1f}s)", {"계좌": len(todo), "전체 예상": f"{est / 60:,.1f}분"})
+        )
+        return console.print("[green]통과[/]")
+    feats = garg.features(g, garg.all_measures() if resume else measured)
+    driver = store.connect()
+    n = garg.write(driver, feats)
+    driver.close()
+    top = feats.sort_values("garg_score", ascending=False).head(3)
+    rows = {
+        "쓴 계좌 = 그래프 계좌": f"{n:,} = {g.number_of_nodes():,}",
+        "점수 범위": f"{feats['garg_score'].min():.3f} ~ {feats['garg_score'].max():.3f}",
+        "점수 1.0인 계좌": int((feats["garg_score"] >= 0.999).sum()),
+        "상위 3": ", ".join(f"{i} ({r.garg_score:.2f}, 거래처 {int(r.garg_degree)})"
+                          for i, r in top.iterrows()),
+    }  # fmt: skip
+    console.print(_table(f"끝 검증 ({time.time() - t0:,.1f}s)", rows))
+    ok = (
+        n == g.number_of_nodes()
+        and -1 <= feats["garg_score"].min() <= feats["garg_score"].max() <= 1
+    )
+    console.print("[green]통과[/]" if ok else "[red]미달[/]")
+    if ok:
+        console.print("다음: make detect-xgb G=--garg")
+    raise typer.Exit(0 if ok else 1)
