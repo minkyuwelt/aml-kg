@@ -25,7 +25,7 @@ DAY_COLUMNS = (
     "cnt_non_usd_day", "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h",
 )  # fmt: skip
 GRAPH_COLUMNS = ("pagerank", "community_size")
-GARG_QUERY = "MATCH (a:Account) WHERE a.garg_score IS NOT NULL RETURN a.id AS id, a {.*} AS p"
+GARG_QUERY = "MATCH (a:Account) WHERE a.garg_is_hub IS NOT NULL RETURN a.id AS id, a {.*} AS p"
 GRAPH_QUERY = (
     "MATCH (a:Account) WHERE a.pagerank IS NOT NULL"
     " RETURN a.id AS id, a.pagerank AS pagerank, a.community AS c"
@@ -58,9 +58,9 @@ def graph_features(driver) -> pa.Table:
 
 
 def garg_features(driver) -> pa.Table:
-    """계좌별 GARG 16열(detect.garg.COLUMNS). 안 돌렸으면 0행."""
+    """계좌별 GARG 17열(garg.COLUMNS). 허브는 garg_is_hub만 있고 나머지 null. 없으면 0행."""
     rows, _, _ = driver.execute_query(GARG_QUERY)
-    cols = {c: pa.array([r["p"][c] for r in rows], pa.float64()) for c in garg.COLUMNS}
+    cols = {c: pa.array([r["p"].get(c) for r in rows], pa.float64()) for c in garg.COLUMNS}
     return pa.table({"account": [r["id"] for r in rows], **cols})
 
 
@@ -81,10 +81,12 @@ def load(with_graph: bool, limit: int = 0, with_garg: bool = False) -> Matrix:
         columns = DAY_COLUMNS + GRAPH_COLUMNS
         if with_garg:
             if gg.num_rows == 0:
-                raise SystemExit("Neo4j에 garg_score가 없다. `make garg`를 먼저")
+                raise SystemExit("Neo4j에 garg_is_hub가 없다. `make garg`를 먼저")
             feats = feats.join(gg, "account", join_type="left outer")
             columns += garg.COLUMNS
     x = np.column_stack(
         [feats[c].to_numpy(zero_copy_only=False).astype("float64") for c in columns]
     )
-    return Matrix(feats.select(["account", "day"]), np.nan_to_num(x), columns)
+    base = len(DAY_COLUMNS) + len(GRAPH_COLUMNS)  # garg 열의 NaN(허브)은 결측으로 남긴다
+    x[:, :base] = np.nan_to_num(x[:, :base])
+    return Matrix(feats.select(["account", "day"]), x, columns)

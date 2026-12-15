@@ -1,4 +1,4 @@
-"""GARG 특징(ADR 0012): 교과서 스머핑이 1점, 허브 영향 집계, 16열. 장난감 그래프."""
+"""GARG 특징(ADR 0012): 교과서 스머핑 1점, 허브 집계, 17열(허브는 표시 + 결측). 장난감 그래프."""
 
 import networkx as nx
 import pyarrow as pa
@@ -13,13 +13,15 @@ def smurf() -> nx.Graph:
     )
 
 
-def test_pure_smurfing_scores_one_and_features_have_16_columns():
+def test_pure_smurfing_scores_one_and_hubs_are_flagged_with_nan():
     g = smurf()
-    f = garg.features(g, garg.measure(g, list(g.nodes), save=False))
-    assert tuple(f.columns) == garg.COLUMNS and len(f) == g.number_of_nodes()
+    f = garg.features(g, garg.measure(g, list(g.nodes), save=False), hubs={"HUB"})
+    assert tuple(f.columns) == garg.COLUMNS and len(f) == g.number_of_nodes() + 1
     assert f.loc["A", "garg_score"] == 1.0 and f.loc["A", "garg_degree"] == 3
     assert f.loc["A", "garg_m2"] == 1.0 and f.loc["A", "garg_m3"] == 0.0
-    assert f["garg_score"].between(-1, 1).all()
+    assert f["garg_score"].dropna().between(-1, 1).all()
+    assert f.loc["A", "garg_is_hub"] == 0 and f.loc["HUB", "garg_is_hub"] == 1
+    assert f.loc["HUB", list(garg.COLUMNS[:-1])].isna().all()
 
 
 def test_build_graph_drops_only_degrees_above_the_quantile():

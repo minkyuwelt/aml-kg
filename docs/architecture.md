@@ -88,7 +88,7 @@ flowchart LR
 | 4 | 그래프 적재 | Python + pySHACL → Neo4j | Iceberg `accounts`·`kyc_*`(주체), `transactions`(거래) | 노드·관계 MERGE, 검사 실패는 `graph_errors` |
 | 5 | 그래프 분석 | Neo4j GDS | 그래프 전체 | 계좌 속성: 커뮤니티 ID, 중심성 |
 | 6 | 제재 매칭 | Splink → 경계 구간만 LLM | 고객 이름·속성, OpenSanctions | `(:Customer)-[:MAY_MATCH]->(:SanctionedEntity)` 확률·이유 |
-| 7 | 점수 | `account_day_features` + Neo4j 그래프 속성(GDS 2열, GARG 16열 `aml-detect garg`, ADR 0012) → XGBoost / PyG GNN, MLflow 기록 | 3·5·6의 특징 + 라벨(학습 시) | 경보 점수 |
+| 7 | 점수 | `account_day_features` + Neo4j 그래프 속성(GDS 2열, GARG 17열 `aml-detect garg`, ADR 0012) → XGBoost / PyG GNN, MLflow 기록 | 3·5·6의 특징 + 라벨(학습 시) | 경보 점수 |
 | 8 | 구간 분류 | Python 상수 경계 | 점수 | 🟢/🟡/🔴 + 근거 ID 목록 |
 | 9 | 조사 | LangGraph + llama-server | 조사관 클릭 | 근거 꾸러미, STR 초안(문장마다 `[id]`), 승인 대기 |
 | 10 | 화면·공개 | Next.js + AG-UI, MCP | 8·9의 결과 | 경보 큐, 그래프, 승인 버튼; 외부 AI용 도구 |
@@ -133,7 +133,7 @@ flowchart LR
 | `sanctions` | `entity_id` | — | OpenSanctions `sanctions` 데이터셋의 Person·Company·Organization(target만). caption·생년·국적 첫 값·snapshot. `make sanctions` |
 | `sanction_names` | `(entity_id, name)` | — | 엔티티의 이름 1개 1행, kind = name/alias/weakAlias. 매칭은 이 표에 |
 | `account_day_features` | `(account, day)` | `day` | 7단계 입력(문제지). 그날 요약 6열(보낸·받은 건수·금액, 상대 계좌 수, 달러 외 건수) + 24시간·2시간 창 4열(`acct.features`와 같은 정의, 그날 마지막 거래 시점 값). 건수는 전 통화, 금액은 달러만(ADR 0010). 라벨 없음. Trino가 계산해 바로 씀. `make features` |
-| `alerts` | `(model, account, alert_date)` | — | 평가 기간 (계좌, 날짜)마다 `score`, `tier`(green/yellow/red, `aml-detect tiers`가 코드 상수 경계로 채움, ADR 0011), `evidence_ids`(행 `feat:계좌:날짜` + 기여 상위 3열), `snapshot_id`(거래 표 스냅샷). `model`별로 덮어씀(`xgb_tabular` 10열 / `xgb_graph` 12열 / `xgb_garg` 28열). ADR 0007 |
+| `alerts` | `(model, account, alert_date)` | — | 평가 기간 (계좌, 날짜)마다 `score`, `tier`(green/yellow/red, `aml-detect tiers`가 코드 상수 경계로 채움, ADR 0011), `evidence_ids`(행 `feat:계좌:날짜` + 기여 상위 3열), `snapshot_id`(거래 표 스냅샷). `model`별로 덮어씀(`xgb_tabular` 10열 / `xgb_graph` 12열 / `xgb_garg` 29열). ADR 0007 |
 | `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
 | `graph_errors` | `(stage, batch, node)` | — | SHACL 위반 노드(URI)·규칙 번호·경로·메시지. Neo4j에 안 들어간 것. `stage`(entities/transactions)별로 그 단계 적재기가 자기 행만 덮어씀 |
 
@@ -151,7 +151,7 @@ flowchart LR
 노드: `Account{id, bank, number, owner_kind}`(`id` = `bank:number`. 계좌 번호는 은행을 넘어 유일하지 않다, `docs/runs/2026-12-08-account-key-mac.md`) · `Customer{id, name, dob, nationality, kind: individual/corporation/partnership/sole_proprietorship}` · `SystemEntity{id, kind: country/direct}`(ADR 0008) · `Person{id, name, dob, nationality}`(대표자) · `Bank{code, name}` · `SanctionedEntity{os_id, name, ...}`
 관계: `(:Account)-[:SENT{tx_id, ts, amount_paid, currency_paid, amount_received, currency_received, channel}]->(:Account)` · `(:Customer)-[:OWNS]->(:Account)` · `(:Person)-[:REPRESENTS]->(:Customer)` · `(:Account)-[:AT]->(:Bank)` · `(:Customer)-[:MAY_MATCH{p, reasons}]->(:SanctionedEntity)`
 `SystemEntity`는 `OWNS`를 갖지 않는다. GDS는 `owner_kind = system` 계좌를 뺀 투영에서 돈다. 투영은 계좌 쌍 사이 `SENT`를 하나로 합쳐 `amount_paid` 합을 가중치로 두고(507만 관계 → 쌍 수), Louvain(`community`)·PageRank(`pagerank`)를 쓴 뒤 지운다(`graph/gds.py`, `make gds`).
-계산 속성(GDS·모델이 씀): `Account.community`, `Account.pagerank`, `Account.garg_*`(16개, ADR 0012), `Account.score`, `Account.tier`
+계산 속성(GDS·모델이 씀): `Account.community`, `Account.pagerank`, `Account.garg_*`(17개, 허브는 표시만. ADR 0012), `Account.score`, `Account.tier`
 
 정식 정의는 `src/aml_kg/graph/ontology/aml-core.ttl`(클래스 8, 관계 6, 한국어 정의문 전부)과 `shapes.ttl`(SHACL 규칙 11개, 적재 관문)이다. 여기 표는 요약이고 테스트가 둘의 일치를 확인한다. RDF에서는 `SENT`가 `Transaction` 노드이고 적재기가 관계로 접는다. 허용값(kind, channel, tier)은 SKOS 개념으로 두어 정의문이 조사 에이전트의 용어집이 된다. 규칙 11(`sh:closed`)이 라벨 등 계약 밖 열의 유입을 막는다.
 
