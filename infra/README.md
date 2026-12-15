@@ -86,7 +86,7 @@
 21. `make tiers` → `BOUNDS`로 `aml.alerts.tier`를 채우고 확인 기간(09-12~, 꼬리의 세탁 사건 72개) 놓침 0을 검증. 끝줄 `통과`. `미달`이면 green을 yellow로 바꿔 쓰고(🟢 꺼짐) 그 숫자를 `docs/runs/`에 적는다. 비교군은 `M=xgb_tabular`.
 22. `make garg-check` → 거래 고유 쌍, 허브 제거 뒤 계좌·간선, 제거된 허브 수, **허브에 닿는 세탁 사건 / 전부 허브인 사건**(뒤가 0이어야 정상), Neo4j 접속. `OK`. stream + graph 프로필.
 23. `make garg-sample` → 계좌 1만 개 블록 밀도 계산 시간과 전체 예상 시간. `통과`. 그다음 `make garg` → 51만 계좌 계산(1만 개마다 `data/garg/`에 체크포인트, 끊기면 `make garg R=--resume`) → Neo4j `Account.garg_*` 17열(허브는 `garg_is_hub = 1`만). 끝줄 `통과`, 점수 1.0인 계좌 수와 상위 3이 보인다.
-24. `make detect-xgb G=--garg` → 29열 모델 `xgb_garg`(허브 계좌는 garg 열이 결측, `garg_is_hub`=1). 이어서 `make eval-hit A=--model=xgb_garg`, `make tiers-fit M=xgb_garg`로 88/113·🟢 57.3%와 비교(채택 규칙은 ADR 0012).
+24. `make detect-xgb G=--garg` → 29열 모델 `xgb_garg`(허브 계좌는 garg 열이 결측, `garg_is_hub`=1). 이어서 `make eval-hit A=--model=xgb_garg`, `make tiers-fit M=xgb_garg`로 88/113·🟢 57.3%와 비교(채택 규칙은 ADR 0012. 실측 결과 미채택, 비교군).
 
 ### 알아둘 것
 
