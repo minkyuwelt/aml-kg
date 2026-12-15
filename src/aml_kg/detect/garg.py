@@ -3,7 +3,8 @@
 계좌마다 2단계 이웃(나, 거래처, 거래처의 거래처)의 블록 밀도 3·크기 3 → 점수(-1~1, 1이 교과서
 스머핑) → 거래처들의 점수·차수 요약. 무방향 그래프, 차수 상위 HUB_QUANTILE 허브 제거(논문 5.3절:
 Louvain 축소는 세탁 간선 1/3을 지운다). 금액·시간은 보지 않는 기간 전체 계좌 고정값이며 Neo4j
-Account.garg_* 에 저장한다. 1만 계좌마다 체크포인트(data/garg/, 커밋 안 함), --resume으로 잇는다.
+Account.garg_* 에 저장한다. 제거된 허브는 garg_is_hub = 1만 쓰고 나머지는 비워(결측) "0점"과
+"허브라서 없음"을 가른다. 1만 계좌마다 체크포인트(data/garg/, 커밋 안 함), --resume으로 잇는다.
 """
 
 import time
@@ -28,6 +29,7 @@ COLUMNS = (
     "garg_score", *MEASURE_COLUMNS,
     "garg_score_min", "garg_score_mean", "garg_score_max", "garg_score_std",
     "garg_degree", "garg_degree_min", "garg_degree_mean", "garg_degree_max", "garg_degree_std",
+    "garg_is_hub",
 )  # fmt: skip
 WRITE = "UNWIND $rows AS r MATCH (a:Account {id: r.id}) SET a += r.props"
 
@@ -97,8 +99,11 @@ def all_measures() -> pd.DataFrame:
     return pd.concat(pd.read_parquet(f) for f in files).drop_duplicates("node")
 
 
-def features(graph: nx.Graph, measures: pd.DataFrame) -> pd.DataFrame:
-    """점수(식 8) + 밀도·크기 + 거래처 점수·차수 요약 = COLUMNS 16열, 계좌가 인덱스."""
+def features(graph: nx.Graph, measures: pd.DataFrame, hubs: set[str] = frozenset()) -> pd.DataFrame:
+    """점수(식 8) + 밀도·크기 + 거래처 요약 + 허브 표시 = COLUMNS 17열, 계좌가 인덱스.
+
+    허브 행은 garg_is_hub = 1이고 나머지 16열은 NaN(XGBoost는 결측을 따로 분기한다).
+    """
     scores = scores_from_measures(measures)
     f = build_features(graph, scores)
     m = measures.set_index("node")[UNDIRECTED_COLUMNS]
@@ -107,13 +112,16 @@ def features(graph: nx.Graph, measures: pd.DataFrame) -> pd.DataFrame:
     out.columns = [
         c.replace("GARGAML", "garg_score").replace("degree", "garg_degree") for c in out.columns
     ]
-    return out[list(COLUMNS)].astype("float64")
+    out["garg_is_hub"] = 0.0
+    hub_rows = pd.DataFrame({"garg_is_hub": 1.0}, index=sorted(hubs))
+    return pd.concat([out, hub_rows])[list(COLUMNS)].astype("float64")
 
 
 def write(driver, feats: pd.DataFrame) -> int:
-    """Neo4j Account에 garg_* 속성으로. 계좌 수를 돌려준다."""
+    """Neo4j Account에 garg_* 속성으로(NaN은 빼서 속성 없음 = 결측). 계좌 수를 돌려준다."""
     records = [
-        {"id": i, "props": r} for i, r in zip(feats.index, feats.to_dict("records"), strict=True)
+        {"id": i, "props": {k: v for k, v in r.items() if v == v}}
+        for i, r in zip(feats.index, feats.to_dict("records"), strict=True)
     ]
     for start in range(0, len(records), CHUNK):
         driver.execute_query(WRITE, rows=records[start : start + CHUNK])

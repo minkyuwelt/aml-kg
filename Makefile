@@ -159,7 +159,7 @@ detect-check: ## XGBoost 입력 점검: 특징 표 행·라벨 1 수·Neo4j 속�
 detect-sample: ## XGBoost 표본: 앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
 	uv run --extra ml --extra graph aml-detect xgb --sample $(G)
 
-detect-xgb: ## XGBoost 본 실행 → aml.alerts(model=xgb_graph). 10열만: G=--no-graph, GARG 16열 추가: G=--garg
+detect-xgb: ## XGBoost 본 실행 → aml.alerts(model=xgb_graph). 10열만: G=--no-graph, GARG 17열 추가: G=--garg
 	uv run --extra ml --extra graph aml-detect xgb $(G)
 
 garg-check: ## GARG 사전 점검: 거래 쌍·허브 제거 수·허브에 닿는 세탁 사건·체크포인트 (쓰지 않음). stream + graph
@@ -168,7 +168,7 @@ garg-check: ## GARG 사전 점검: 거래 쌍·허브 제거 수·허브에 닿�
 garg-sample: ## GARG 표본: 계좌 1만 개 블록 밀도 계산 시간으로 전체 예상 (쓰지 않음)
 	uv run --extra ml --extra graph aml-detect garg --sample
 
-garg: ## GARG 본 실행 → Neo4j Account.garg_* 16열 (ADR 0012). 끊기면 make garg R=--resume
+garg: ## GARG 본 실행 → Neo4j Account.garg_* 17열 (ADR 0012). 끊기면 make garg R=--resume
 	uv run --extra ml --extra graph aml-detect garg $(R)
 
 tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~11, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular

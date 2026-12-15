@@ -1,8 +1,8 @@
 """탐지 CLI. 예: uv run aml-detect xgb --sample (make detect-sample)
 
 xgb  XGBoost 기준선. --no-graph면 특징 표 10열만(xgb_tabular), 기본은 그래프 2열 추가(xgb_graph).
-     --garg면 GARG 16열까지(xgb_garg, 비교군 2).
-garg GARG-AML식 모양 특징 16열 → Neo4j Account.garg_* (ADR 0012). --check / --sample / --resume
+     --garg면 GARG 17열까지(xgb_garg, 비교군 2).
+garg GARG-AML식 모양 특징 17열 → Neo4j Account.garg_* (ADR 0012). --check / --sample / --resume
      --check   특징 표·라벨·Neo4j 속성 수만 보고 끝(쓰지 않음)
      --sample  앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
 tiers aml.alerts의 tier를 코드 상수 경계(detect/tiers.py BOUNDS)로 채운다(ADR 0011).
@@ -31,7 +31,7 @@ Graph = Annotated[
     bool, typer.Option("--graph/--no-graph", help="Neo4j pagerank·커뮤니티 크기 포함")
 ]
 Fit = Annotated[bool, typer.Option("--fit", help="보정 기간에서 경계값 계산·출력만")]
-Garg = Annotated[bool, typer.Option("--garg", help="GARG 16열 추가(xgb_garg). --graph 필요")]
+Garg = Annotated[bool, typer.Option("--garg", help="GARG 17열 추가(xgb_garg). --graph 필요")]
 Resume = Annotated[bool, typer.Option("--resume", help="data/garg 체크포인트에서 이어서")]
 ModelName = Annotated[str, typer.Option("--model", help="aml.alerts의 model")]
 SAMPLE_ROWS = 100_000
@@ -175,7 +175,7 @@ def _calib_check(alerts) -> str:
 
 @app.command("garg")
 def garg_cmd(check_only: Check = False, sample: Sample = False, resume: Resume = False) -> None:
-    """거래 쌍 → 무방향 그래프(허브 1% 제거) → 계좌별 GARG 16열 → Neo4j. stream + graph 프로필."""
+    """거래 쌍 → 무방향 그래프(허브 1% 제거) → 계좌별 GARG 17열 → Neo4j. stream + graph 프로필."""
     t0 = time.time()
     with console.status("거래 쌍·라벨 읽는 중"):
         p = garg.pairs()
@@ -206,13 +206,13 @@ def garg_cmd(check_only: Check = False, sample: Sample = False, resume: Resume =
             _table(f"표본 ({secs:,.1f}s)", {"계좌": len(todo), "전체 예상": f"{est / 60:,.1f}분"})
         )
         return console.print("[green]통과[/]")
-    feats = garg.features(g, garg.all_measures() if resume else measured)
+    feats = garg.features(g, garg.all_measures() if resume else measured, hubs)
     driver = store.connect()
     n = garg.write(driver, feats)
     driver.close()
     top = feats.sort_values("garg_score", ascending=False).head(3)
     rows = {
-        "쓴 계좌 = 그래프 계좌": f"{n:,} = {g.number_of_nodes():,}",
+        "쓴 계좌 = 그래프 계좌 + 허브": f"{n:,} = {g.number_of_nodes():,} + {len(hubs):,}",
         "점수 범위": f"{feats['garg_score'].min():.3f} ~ {feats['garg_score'].max():.3f}",
         "점수 1.0인 계좌": int((feats["garg_score"] >= 0.999).sum()),
         "상위 3": ", ".join(f"{i} ({r.garg_score:.2f}, 거래처 {int(r.garg_degree)})"
@@ -220,7 +220,7 @@ def garg_cmd(check_only: Check = False, sample: Sample = False, resume: Resume =
     }  # fmt: skip
     console.print(_table(f"끝 검증 ({time.time() - t0:,.1f}s)", rows))
     ok = (
-        n == g.number_of_nodes()
+        n == g.number_of_nodes() + len(hubs)
         and -1 <= feats["garg_score"].min() <= feats["garg_score"].max() <= 1
     )
     console.print("[green]통과[/]" if ok else "[red]미달[/]")
