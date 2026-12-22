@@ -22,7 +22,8 @@ def test_queries_are_read_only_and_parameterized():
         assert q.startswith("MATCH") and "localdatetime($start)" in q and "$limit" in q
         assert "datetime($start)" not in q.replace("localdatetime", "")
         assert not re.search(r"\b(CREATE|MERGE|SET|DELETE|REMOVE|DROP)\b", q)
-    assert "*2..5" in rules.CYCLE  # 첫 간선 + 2~5 = 3~6단계
+    assert "{2,5} (a)" in rules.CYCLE  # 첫 간선 + 2~5 = 3~6단계
+    assert "WHERE r.ts > t0 AND r.ts <= deadline)" in rules.CYCLE  # 단계마다 가지치기
 
 
 def test_aggregate_merges_rules_and_dedupes_tx():
