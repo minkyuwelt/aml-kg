@@ -6,6 +6,8 @@ garg GARG-AML식 모양 특징 17열 → Neo4j Account.garg_* (ADR 0012). --chec
 gnn  GraphSAGE 임베딩 32열 + 계좌 점수 → Neo4j Account.gnn_* (ADR 0013). --check/--sample/--resume
      --check   특징 표·라벨·Neo4j 속성 수만 보고 끝(쓰지 않음)
      --sample  앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
+rules 규칙 Cypher 4개(CYCLE·FAN_OUT·FAN_IN·GATHER_SCATTER) → aml.alerts model=rules (ADR 0016).
+     --check 평가 기간 간선 수만, --sample 계좌 1만 개로 규칙별 시간·적중 수(쓰지 않음)
 tiers aml.alerts의 tier를 코드 상수 경계(detect/tiers.py BOUNDS)로 채운다(ADR 0011).
      --fit     보정 기간에서 경계값을 계산해 출력만(BOUNDS에 옮겨 적는 값). 쓰지 않음
 """
@@ -21,7 +23,7 @@ from rich.progress import Progress
 from rich.table import Table
 
 from aml_kg import lake
-from aml_kg.detect import data, garg, labels, tiers, xgb
+from aml_kg.detect import data, garg, labels, rules, tiers, xgb
 from aml_kg.eval.split import CHECK_START, DEFAULT_MODEL, EVAL_START
 from aml_kg.graph import store
 
@@ -314,3 +316,36 @@ def _gnn_finish(g, out, n: int, epochs: int, t0: float) -> None:
     if ok:
         console.print("다음: make detect-xgb G=--gnn")
     raise typer.Exit(0 if ok else 1)
+
+
+SAMPLE_ACCOUNTS = 10_000
+EDGES_SINCE = "MATCH ()-[s:SENT]->() WHERE s.ts >= datetime($start) RETURN count(s) AS n"
+
+
+@app.command("rules")
+def rules_cmd(check_only: Check = False, sample: Sample = False) -> None:
+    """규칙 4개를 Neo4j에서 돌려 (계좌, 날짜)마다 걸린 규칙·거래를 aml.alerts에 쓴다."""
+    t0 = time.time()
+    driver = store.connect()
+    n = driver.execute_query(EDGES_SINCE, start=EVAL_START.isoformat())[0][0]["n"]
+    info = {"평가 기간 간선(SENT)": n, "규칙": ", ".join(rules.RULES)}
+    console.print(_table("사전 점검", info))
+    if check_only:
+        driver.close()
+        return console.print("[green]OK[/]" if n else "[red]평가 기간 간선이 없다[/]")
+    hits, rows = [], {}
+    for name in rules.RULES:
+        with console.status(f"{name} 실행 중"):
+            found, sec = rules.run_rule(driver, name, SAMPLE_ACCOUNTS if sample else 0)
+        hits += found
+        rows[name] = f"{len(found):,}건 ({sec:,.1f}s)"
+    driver.close()
+    if sample:
+        console.print(_table("표본 · 계좌 1만 개", rows))
+        msg = "[green]통과[/]" if hits else "[yellow]표본에서 적중 0, 전체로 확인[/]"
+        return console.print(msg)
+    out = rules.alerts(hits, xgb.tx_snapshot_id())
+    rows["(계좌, 날짜) 경보"] = out.num_rows
+    rows["aml.alerts"] = xgb.publish(out, rules.MODEL)
+    console.print(_table(f"끝 검증 ({time.time() - t0:,.1f}s)", rows))
+    console.print(f"채점: make eval-hit A=--model={rules.MODEL}")
