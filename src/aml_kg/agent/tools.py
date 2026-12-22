@@ -13,12 +13,14 @@ from datetime import UTC, date, datetime
 
 import pyarrow as pa
 from neo4j import Driver, RoutingControl
+from pyiceberg.exceptions import NoSuchTableError
 
 from aml_kg import lake
 from aml_kg.agent.facts import Fact, require, review, sentences
 from aml_kg.detect import rules
 from aml_kg.detect.data import TABLE
 from aml_kg.eval.split import DEFAULT_MODEL
+from aml_kg.match import MATCH_PROB
 
 IDENT = re.compile(r"^[\w:.\-]+$")  # 필터 문자열에 끼워 넣는 값은 이 모양만
 TIER_MARK = {"green": "🟢", "yellow": "🟡", "red": "🔴", None: "미정"}
@@ -153,7 +155,7 @@ def neighbor_facts(account: str, rows: list[dict]) -> list[Fact]:
     return facts
 
 
-# ── 4. check_sanctions: 소유 고객 이름을 제재 명단과 완전 일치 대조 ──────────
+# ── 4. check_sanctions: 소유 고객 이름을 제재 명단과 대조(완전 일치 → 없으면 Splink 확률) ──
 def check_sanctions(driver: Driver, account: str) -> list[Fact]:
     rows, _, _ = driver.execute_query(OWNER, id=account, routing_=RoutingControl.READ)
     owner = rows[0].data() if rows else None
@@ -165,7 +167,18 @@ def check_sanctions(driver: Driver, account: str) -> list[Fact]:
     entities = (
         lake.read("aml", "sanctions", where=f"entity_id IN ({ids})").to_pylist() if hits else []
     )
-    return sanction_facts(account, owner, hits, entities)
+    if hits:
+        return sanction_facts(account, owner, hits, entities)
+    return probable_facts(account, owner, probable_matches(owner["id"]))
+
+
+def probable_matches(customer_id: str) -> list[dict]:
+    """aml.name_matches(ADR 0019)에서 이 고객의 확률 ≥ MATCH_PROB 행. 표가 아직 없으면 빈 목록."""
+    try:
+        rows = lake.read("aml", "name_matches", where=f"customer_id = '{_ident(customer_id)}'")
+    except NoSuchTableError:
+        return []
+    return [r for r in rows.to_pylist() if r["probability"] >= MATCH_PROB]
 
 
 def name_variants(name: str) -> list[str]:
@@ -173,16 +186,25 @@ def name_variants(name: str) -> list[str]:
     return sorted({base, base.upper(), base.title()})
 
 
+def probable_facts(account: str, owner: dict, matches: list[dict]) -> list[Fact]:
+    """완전 일치가 없을 때. 매치마다 확률과 항목별 가중치 설명(숫자·사실만, 판단 없음)."""
+    if not matches:
+        text = f"고객 '{owner['name']}'({owner['kind']}) 제재 명단 완전 일치 없음, 확률 매치 없음"
+        return [Fact(f"acct:{account}", "sanctions", text)]
+    return [
+        Fact(
+            f"sanction:{m['sanction_id']}",
+            "sanction_match",
+            f"명단 이름 '{m['sanction_name']}' 고객 '{m['customer_name']}' "
+            f"확률 {m['probability']:.2f}: {m['explanation']}",
+        )
+        for m in sorted(matches, key=lambda m: -m["probability"])
+    ]
+
+
 def sanction_facts(account: str, owner: dict, hits: list[dict], entities: list[dict]) -> list[Fact]:
+    """완전 일치가 있을 때. 생년·국적 일치 여부를 같이 적어 동명이인을 단정하지 않게 한다."""
     name = owner["name"]
-    if not hits:
-        return [
-            Fact(
-                f"acct:{account}",
-                "sanctions",
-                f"고객 '{name}'({owner['kind']}) 제재 명단 완전 일치 없음",
-            )
-        ]
     by_id = {e["entity_id"]: e for e in entities}
     facts = []
     for h in hits:

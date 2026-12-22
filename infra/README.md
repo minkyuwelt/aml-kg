@@ -94,6 +94,7 @@
 29. `make llm-serve`(다른 터미널) → `make agent-draft A=<계좌> D=<날짜>` → 순서도 전체. 초안이 보이고 승인 여부를 물으면 y/n. `str:D-… status=approved|rejected`가 나오면 통과(ADR 0015).
 30. `make agent-metrics A=<계좌> D=<날짜>` → 검사 없이 초안 1회를 쓰고 STR 3중 지표 표(인용 유효율·증거 지지율, ADR 0009). 지지 안 된 문장은 "근거에 없는 숫자 …"로 위에 찍힌다. 반사실 충실도까지는 `C=-c`(근거 수만큼 재생성, 몇 분). 논문 값 0.98/0.88/0.76과 비교.
 31. `make rules-check` → 평가 기간 간선 수, `OK`. `make rules-sample` → 계좌 1만 개로 규칙 4개(CYCLE·FAN_OUT·FAN_IN·GATHER_SCATTER)의 건수·초. CYCLE이 몇 분을 넘기면 알려 준다. 그다음 `make rules`(CYCLE은 계좌 1만 개 구간 43개, 진행바; 끊기면 `make rules R=--resume`) → `aml.alerts` model=rules, 이어서 `make eval-hit A=--model=rules`로 패턴별 표(ADR 0016). stream + graph.
+32. `make match-check` → 고객·제재 이름 수, 정규화 예 3줄, `OK`. `make match-sample` → 고객 1만 명으로 Splink 학습·예측, 끝 검증 표에 "전체 예상(분)". 그다음 `make match` → `aml.name_matches`(쌍 수·매치 고객 수·경계 구간 수) + `data/match/model.json`, 이어서 `make match-eval`로 심은 300명 재현율·Pairs 표본 정밀도·재현율 표(rapidfuzz vs Splink, ADR 0019). stream.
 
 ### 알아둘 것
 

@@ -85,7 +85,7 @@ flowchart LR
 | 3 | 시간 창 특징 | Flink SQL | `tx.raw` | `acct.features` 메시지 (계좌별 창 집계) |
 | 4 | 그래프 적재 | Python + pySHACL → Neo4j | Iceberg `accounts`·`kyc_*`(주체), `transactions`(거래) | 노드·관계 MERGE, 검사 실패는 `graph_errors` |
 | 5 | 그래프 분석 | Neo4j GDS | 그래프 전체 | 계좌 속성: 커뮤니티 ID, 중심성 |
-| 6 | 제재 매칭 | Splink → 경계 구간만 LLM | 고객 이름·속성, OpenSanctions | `(:Customer)-[:MAY_MATCH]->(:SanctionedEntity)` 확률·이유 |
+| 6 | 제재 매칭 | Splink(Fellegi-Sunter, ADR 0019). 경계 구간(0.3~0.8)은 수만 센다, LLM 판정은 실측 뒤 결정 | `kyc_customers`, `sanctions`, `sanction_names` | `aml.name_matches` 확률·가중치 설명. 에이전트 `check_sanctions`가 읽음 |
 | 7 | 점수 | `account_day_features` + Neo4j 그래프 속성(GDS 2열, GARG 17열 `aml-detect garg` ADR 0012, GNN 33열 `aml-detect gnn` ADR 0013) → XGBoost, MLflow 기록 | 3·5·6의 특징 + 라벨(학습 시) | 경보 점수 |
 | 8 | 구간 분류 | Python 상수 경계 | 점수 | 🟢/🟡/🔴 + 근거 ID 목록 |
 | 9 | 조사 | LangGraph + llama-server (`aml-agent draft`, ADR 0015) | 경보(계좌, 날짜) | 도구 4개 → 초안 → 인용 검사(최대 3회) → `str_drafts` draft → 승인·반려 interrupt |
@@ -131,6 +131,7 @@ flowchart LR
 | `sanctions` | `entity_id` | — | OpenSanctions `sanctions` 데이터셋의 Person·Company·Organization(target만). caption·생년·국적 첫 값·snapshot. `make sanctions` |
 | `sanction_names` | `(entity_id, name)` | — | 엔티티의 이름 1개 1행, kind = name/alias/weakAlias. 매칭은 이 표에 |
 | `account_day_features` | `(account, day)` | `day` | 7단계 입력(문제지). 그날 요약 6열(보낸·받은 건수·금액, 상대 계좌 수, 달러 외 건수) + 24시간·2시간 창 4열(`acct.features`와 같은 정의, 그날 마지막 거래 시점 값). 건수는 전 통화, 금액은 달러만(ADR 0010). 라벨 없음. Trino가 계산해 바로 씀. `make features` |
+| `name_matches` | `(customer_id, sanction_id)` | — | 6단계 결과: 고객 ↔ 제재 엔티티 쌍의 `probability`, `match_weight`, `explanation`("이름 완전 일치 +16.0, 생년 다름 -1.2, …"). 확률 ≥ 0.3만, 쌍당 1행. 가중치는 `data/match/model.json`. `make match` (ADR 0019) |
 | `alerts` | `(model, account, alert_date)` | — | 평가 기간 (계좌, 날짜)마다 `score`, `tier`(green/yellow/red, `aml-detect tiers`가 코드 상수 경계로 채움, ADR 0011), `evidence_ids`(행 `feat:계좌:날짜` + 기여 상위 3열), `snapshot_id`(거래 표 스냅샷). `model`별로 덮어씀(`xgb_tabular` 10열 / `xgb_graph` 12열 기준선 / `xgb_garg` 29열 / **`xgb_gnn` 45열 기본 모델**, ADR 0013). ADR 0007 |
 | `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
 | `graph_errors` | `(stage, batch, node)` | — | SHACL 위반 노드(URI)·규칙 번호·경로·메시지. Neo4j에 안 들어간 것. `stage`(entities/transactions)별로 그 단계 적재기가 자기 행만 덮어씀 |
@@ -191,7 +192,7 @@ src/aml_kg/
   kyc/       2  accounts 적재, 합성 KYC
   sanctions/ 2  OpenSanctions 명단·Pairs 적재, 심은 변형
   graph/     4·5 온톨로지(ttl), SHACL, 적재기, GDS 호출
-  match/     6  Splink 설정, LLM 판정
+  match/     6  정규화(prep), Splink 모델·설명(model), rapidfuzz 비교군(fuzzy), 정답지 채점(evaluate), CLI
   detect/    7·8 특징 결합, 모델, 구간 경계, 규칙 Cypher 4개(rules.py)
   agent/     9  조사 도구(tools.py), 근거 꾸러미·인용 검사(facts.py), LangGraph 순서도(graph.py), LLM(llm.py), 3중 지표(metrics.py), CLI
   eval/      평가 세트 분할, 지표
