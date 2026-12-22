@@ -78,12 +78,17 @@ def draft_cmd(
         llm.prompt,
     )
     g = graph.build(deps)
+    t0 = time.time()
     state = graph.start(g, account, day)
     if state.get("status") == "failed":
         driver.close()
-        console.print("[red]초안 실패[/] " + " / ".join(state["problems"]))
+        console.print("[red]초안 실패[/]")
+        console.print(" / ".join(state["problems"]), markup=False)
         raise typer.Exit(1)
-    console.print(f"[bold]초안 {state['draft_id']}[/]\n{state['body']}\n")
+    console.print(
+        f"[bold]초안 {state['draft_id']}[/] ({time.time() - t0:.1f}s, 시도 {state['tries']}회)"
+    )
+    console.print(state["body"] + "\n", markup=False)  # [id] 인용이 rich 태그로 먹히지 않게
     ok = decision == "approve" if decision else typer.confirm("이 초안을 승인할까요?")
     final = graph.resume(g, account, day, "approved" if ok else "rejected")
     driver.close()

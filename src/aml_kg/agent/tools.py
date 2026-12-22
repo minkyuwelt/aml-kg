@@ -7,6 +7,7 @@ IO 함수(get_alert, get_neighbors, check_sanctions, run_cypher_readonly, save_s
 import hashlib
 import json
 import re
+import warnings
 from datetime import UTC, date, datetime
 
 import pyarrow as pa
@@ -193,7 +194,7 @@ def cypher_facts(cypher: str, rows: list[dict]) -> list[Fact]:
 def save_str_draft(account: str, alert_date: date, body: str, cited_ids: list[str]) -> Fact:
     table = draft_table(account, alert_date, body, cited_ids)
     draft_id = table["draft_id"][0].as_py()
-    lake.overwrite(lake.catalog(), "aml", "str_drafts", table, where=f"draft_id = '{draft_id}'")
+    _upsert(table, draft_id)
     text = f"초안 저장(status=draft), {len(sentences(body))}문장, 인용 {len(set(cited_ids))}개"
     return Fact(f"str:{draft_id}", "str_draft", text)
 
@@ -214,6 +215,13 @@ def draft_table(account: str, alert_date: date, body: str, cited_ids: list[str])
     )  # fmt: skip
 
 
+def _upsert(table: pa.Table, draft_id: str) -> None:
+    """같은 draft_id 행을 지우고 넣는다. 새 초안은 지울 행이 없어 pyiceberg가 경고하므로 숨긴다."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Delete operation did not match any records")
+        lake.overwrite(lake.catalog(), "aml", "str_drafts", table, where=f"draft_id = '{draft_id}'")
+
+
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
@@ -226,6 +234,5 @@ def decide_str_draft(draft_id: str, status: str) -> Fact:
     if not rows:
         raise LookupError(f"초안 없음: {draft_id}")
     row = {**rows[0], "status": status, "decided_at": _now()}
-    table = pa.Table.from_pylist([row], schema=STR_DRAFTS)
-    lake.overwrite(lake.catalog(), "aml", "str_drafts", table, where=f"draft_id = '{draft_id}'")
+    _upsert(pa.Table.from_pylist([row], schema=STR_DRAFTS), draft_id)
     return Fact(f"str:{draft_id}", "str_draft", f"status={status}")
