@@ -5,7 +5,7 @@ from datetime import date, datetime
 import pytest
 
 from aml_kg.agent import tools
-from aml_kg.agent.facts import Fact, Pack, require, uncited
+from aml_kg.agent.facts import Fact, Pack, judgemental, require, review, uncited
 
 ALERT = {"model": "xgb_gnn", "account": "1:A", "alert_date": date(2022, 9, 10), "score": 0.9315,
          "tier": "red",
@@ -81,6 +81,22 @@ def test_uncited_finds_missing_and_unknown_ids():
     assert uncited("", known) == ["본문이 비었다"]
 
 
+def test_judgemental_flags_evaluative_words_only():
+    assert judgemental("비율이 0.50로 기록되었다 [feat:1]. 12,530달러를 보냈다 [tx:1].") == []
+    got = judgemental("비율이 0.50로 높게 기록되었다 [feat:1]. 의심스러운 급격한 송금이다 [tx:1].")
+    assert got == [
+        "1번째 문장 평가어 '높게': 숫자·사실만 적는다",
+        "2번째 문장 평가어 '급격', '의심': 숫자·사실만 적는다",
+    ]
+    assert (
+        judgemental("9,000달러 이상 송금 3건 [feat:1].") == []
+    )  # '이상'은 금액 범위라 잡지 않는다
+    assert review("높다.", {"tx:1"}) == [
+        "1번째 문장 인용 없음: 높다.",
+        "1번째 문장 평가어 '높다': 숫자·사실만 적는다",
+    ]
+
+
 def test_draft_table_requires_citations_and_is_deterministic():
     body = "점수 0.93 [alert:1:A:2022-09-10]. 9,800달러 송금 [tx:10]."
     t = tools.draft_table("1:A", date(2022, 9, 10), body, ["tx:10", "alert:1:A:2022-09-10"])
@@ -89,6 +105,8 @@ def test_draft_table_requires_citations_and_is_deterministic():
     assert t.schema == tools.STR_DRAFTS
     with pytest.raises(ValueError, match="초안 거부"):
         tools.draft_table("1:A", date(2022, 9, 10), "인용 없는 문장.", ["tx:10"])
+    with pytest.raises(ValueError, match="평가어 '높은'"):
+        tools.draft_table("1:A", date(2022, 9, 10), "높은 금액을 보냈다 [tx:10].", ["tx:10"])
 
 
 def test_pack_and_require():

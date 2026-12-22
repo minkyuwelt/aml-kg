@@ -14,7 +14,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from aml_kg.agent.facts import Fact, Pack, uncited
+from aml_kg.agent.facts import Fact, Pack, review
 
 MAX_TRIES = 3
 Decision = Literal["approved", "rejected"]
@@ -51,7 +51,7 @@ def build(deps: Deps, checkpointer=None):
         return {"body": body, "tries": s.get("tries", 0) + 1}
 
     def check(s: State) -> Command[Literal["save", "draft", END]]:
-        problems = uncited(s["body"], set(Pack(s["facts"]).evidence_ids))
+        problems = review(s["body"], set(Pack(s["facts"]).evidence_ids))
         if not problems:
             return Command(goto="save", update={"problems": []})
         if s["tries"] >= MAX_TRIES:

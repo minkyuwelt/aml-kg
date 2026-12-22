@@ -5,6 +5,11 @@ from dataclasses import asdict, dataclass, field
 
 CITE = re.compile(r"\[([a-z]+:[^\]\s]+)\]")  # [tx:10482], [feat:1:A:2022-09-10#cnt_24h]
 SENTENCE_END = re.compile(r"(?<=[.!?。])\s+|\n")
+# 평가·판단 단어(ADR 0015 보강). 근거는 숫자·사실만 담으므로 초안에도 평가어가 있으면 안 된다.
+# 어간+어미로 잡는다(높게·높은·높다·높아·높았). "이상"·"적다"처럼 다른 뜻이 흔한 말은 넣지 않는다.
+JUDGEMENT = re.compile(
+    r"높[게은다아았]|낮[게은다아았]|많[이은다아았]|의심|비정상|위험|세탁|급격|과도|빈번|집중적|전형적|특이"
+)
 
 
 @dataclass(frozen=True)
@@ -53,3 +58,20 @@ def uncited(body: str, known: set[str]) -> list[str]:
             problems.append(f"{i}번째 문장 인용 없음: {s[:40]}")
         problems += [f"{i}번째 문장 모르는 id [{u}]" for u in sorted(set(ids) - known)]
     return problems
+
+
+def judgemental(body: str) -> list[str]:
+    """문장에 평가어가 있으면 '몇 번째 문장 평가어 …' 목록. 없으면 빈 목록."""
+    problems = []
+    for i, s in enumerate(sentences(body), 1):
+        words = sorted(set(JUDGEMENT.findall(s)))
+        if words:
+            problems.append(
+                f"{i}번째 문장 평가어 {', '.join(repr(w) for w in words)}: 숫자·사실만 적는다"
+            )
+    return problems
+
+
+def review(body: str, known: set[str]) -> list[str]:
+    """초안 검사 전부(인용 + 평가어). 비면 통과."""
+    return uncited(body, known) + judgemental(body)

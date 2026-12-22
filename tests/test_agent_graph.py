@@ -13,6 +13,7 @@ FACTS = [
 ]
 GOOD = "점수가 0.999다 [alert:1:A:2022-09-09]. 9,800달러를 보냈다 [tx:1]."
 BAD = "점수가 높다. 돈을 보냈다 [tx:1]."
+JUDGE = "점수가 0.999로 높다 [alert:1:A:2022-09-09]. 9,800달러를 보냈다 [tx:1]."
 
 
 class Fake:
@@ -53,6 +54,13 @@ def test_uncited_draft_is_retried_with_problems_in_prompt():
     state = graph.start(graph.build(fake.deps()), "1:A", DAY)
     assert state["status"] == "draft" and state["tries"] == 2
     assert "1번째 문장 인용 없음" in fake.prompts[1] and "거부됐다" in fake.prompts[1]
+
+
+def test_judgemental_draft_is_retried():
+    fake = Fake([JUDGE, GOOD])
+    state = graph.start(graph.build(fake.deps()), "1:A", DAY)
+    assert state["status"] == "draft" and state["tries"] == 2
+    assert "평가어 '높다'" in fake.prompts[1]
 
 
 def test_gives_up_after_max_tries_without_saving():
