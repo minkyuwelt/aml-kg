@@ -332,7 +332,15 @@ def rules_cmd(check_only: Check = False, sample: Sample = False) -> None:
     start = EVAL_START.isoformat()
     n = driver.execute_query(EDGES_SINCE, start=start)[0][0]["n"]
     hub = driver.execute_query(MAX_OUT, start=start)[0][0]["n"]
-    info = {"평가 기간 간선(SENT)": n, "최대 출차수(허브)": hub, "규칙": ", ".join(rules.RULES)}
+    hubs = rules.hubs(driver)
+    touched, gone = garg.hub_impact(set(hubs), labels.laundering_keys())
+    info = {
+        "평가 기간 간선(SENT)": n,
+        "최대 출차수": hub,
+        f"CYCLE 제외 허브(출차수 > {rules.HUB_OUT:,})": len(hubs),
+        "허브에 닿은 세탁 사건 / 전부 허브인 사건": f"{touched} / {gone}",
+        "규칙": ", ".join(rules.RULES),
+    }
     console.print(_table("사전 점검", info))
     if check_only:
         driver.close()
@@ -340,7 +348,7 @@ def rules_cmd(check_only: Check = False, sample: Sample = False) -> None:
     hits, rows = [], {}
     for name in rules.RULES:
         with console.status(f"{name} 실행 중"):
-            found, sec = rules.run_rule(driver, name, SAMPLE_ACCOUNTS if sample else 0)
+            found, sec = rules.run_rule(driver, name, SAMPLE_ACCOUNTS if sample else 0, hubs)
         hits += found
         rows[name] = f"{len(found):,}건 ({sec:,.1f}s)"
     driver.close()

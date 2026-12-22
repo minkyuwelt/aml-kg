@@ -23,6 +23,7 @@ K_GS = 4  # 모았다 흩기의 들어온·나간 상대 계좌 수
 CYCLE_HOPS = (3, 6)
 CYCLE_DAYS = 7
 GS_HOURS = 48
+HUB_OUT = 1000  # 평가 기간에 이보다 많이 보낸 계좌는 CYCLE 경로에서 뺀다(ADR 0018)
 # $start 이후 거래만. $limit은 표본(시작 계좌 수)용, 0이면 전체.
 FAN_OUT = """MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
 MATCH (a)-[s:SENT]->(b:Account) WHERE s.ts >= localdatetime($start)
@@ -44,12 +45,16 @@ RETURN a.id AS account, day, ins + outs AS txs"""
 _HOPS = f"{{{CYCLE_HOPS[0] - 1},{CYCLE_HOPS[1] - 1}}}"  # 첫 간선 제외 → {2,5}
 CYCLE = f"""MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
 MATCH (a)-[first:SENT]->(b:Account) WHERE first.ts >= localdatetime($start)
+  AND NOT a.id IN $hubs AND NOT b.id IN $hubs
 WITH a, b, first, first.ts AS t0, first.ts + duration({{days: $days}}) AS deadline
-MATCH p = (b) ((x)-[r:SENT]->(y) WHERE r.ts > t0 AND r.ts <= deadline){_HOPS} (a)
+MATCH p = (b) ((x)-[r:SENT]->(y)
+  WHERE r.ts > t0 AND r.ts <= deadline AND NOT y.id IN $hubs){_HOPS} (a)
 WITH first, [first] + relationships(p) AS rs
 WHERE all(i IN range(0, size(rs) - 2) WHERE rs[i].ts < rs[i + 1].ts)
 UNWIND rs AS r
 RETURN startNode(r).id AS account, date(r.ts) AS day, [x IN rs | x.tx_id] AS txs"""
+HUBS = """MATCH (a:Account)-[s:SENT]->() WHERE s.ts >= localdatetime($start)
+WITH a, count(s) AS d WHERE d > $cap RETURN collect(a.id) AS ids"""
 RULES = {"CYCLE": CYCLE, "FAN_OUT": FAN_OUT, "FAN_IN": FAN_IN, "GATHER_SCATTER": GATHER_SCATTER}
 NO_LIMIT = 2**62  # Cypher LIMIT은 0이 "없음"이 아니라 "0건"이라 큰 수로
 
@@ -62,16 +67,21 @@ class Hit:
     tx_ids: tuple[str, ...]
 
 
-def params(limit: int = 0, start: datetime = EVAL_START) -> dict:
+def params(limit: int = 0, hubs: list[str] = (), start: datetime = EVAL_START) -> dict:
     return {
         "start": start.isoformat(), "limit": limit or NO_LIMIT, "k": K_FAN,
-        "hours": GS_HOURS, "days": CYCLE_DAYS,
+        "hours": GS_HOURS, "days": CYCLE_DAYS, "hubs": list(hubs),
     }  # fmt: skip
 
 
-def run_rule(driver, name: str, limit: int = 0) -> tuple[list[Hit], float]:
+def hubs(driver, start: datetime = EVAL_START) -> list[str]:
+    """평가 기간 출차수가 HUB_OUT을 넘는 계좌 id. CYCLE이 지나가지 않을 통로 계좌(ADR 0018)."""
+    return driver.execute_query(HUBS, start=start.isoformat(), cap=HUB_OUT)[0][0]["ids"]
+
+
+def run_rule(driver, name: str, limit: int = 0, hubs: list[str] = ()) -> tuple[list[Hit], float]:
     """규칙 하나를 돌려 적중 목록과 걸린 초. GATHER_SCATTER는 k가 다르다."""
-    p = params(limit)
+    p = params(limit, hubs)
     if name == "GATHER_SCATTER":
         p["k"] = K_GS
     t0 = time.perf_counter()
