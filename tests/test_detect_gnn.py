@@ -1,6 +1,9 @@
 """GraphSAGE 임베딩(ADR 0013): 장난감 그래프에서 스머핑 중심 계좌의 점수가 정상보다 높아지는지."""
 
+from datetime import date
+
 import numpy as np
+import pyarrow as pa
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -55,3 +58,36 @@ def test_train_mask_limits_the_loss_to_trainable_nodes():
     ids, pairs, x, positives = toy()
     g = gnn.make_graph(ids, pairs, x, positives, trainable={"s0", "n0", "n1"})
     assert int(g.train_mask.sum()) == 3
+
+
+def test_build_labels_training_period_only_and_masks_eval_launderers():
+    pairs = pa.table({"a": ["A", "B", "C"], "b": ["B", "C", "D"]})
+    feats = pa.table({"account": ["A", "B"], "f1": [1.0, 2.0], "f2": [0.0, 5.0]})
+    laundering = pa.table(
+        {"pattern_id": pa.array([1, 2], pa.int32()), "account": ["A", "D"],
+         "day": pa.array([date(2022, 9, 1), date(2022, 9, 10)], pa.date32())}
+    )  # fmt: skip
+    g = gnn.build(pairs, feats, laundering)
+    assert g.ids == ["A", "B", "C", "D"] and g.x.shape == (4, 2)
+    assert g.y.tolist() == [1.0, 0.0, 0.0, 0.0]  # D는 평가 기간 세탁이라 라벨 0
+    assert g.train_mask.tolist() == [True, True, True, False]  # 그리고 손실에서 뺀다
+
+
+def test_subgraph_keeps_edges_inside_the_first_n_nodes():
+    ids, pairs, x, positives = toy()
+    g = gnn.make_graph(ids, pairs, x, positives)
+    sub = gnn.subgraph(g, 6)  # s0, s0_0..s0_3, sink0
+    assert len(sub.ids) == 6 and sub.x.shape[0] == 6
+    assert bool(sub.edge_index.lt(6).all()) and sub.edge_index.shape[1] == 16
+
+
+def test_fit_resumes_from_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(gnn, "CHECKPOINT_DIR", tmp_path)
+    monkeypatch.setattr(gnn, "EPOCHS", 3)
+    ids, pairs, x, positives = toy()
+    g = gnn.make_graph(ids, pairs, x, positives)
+    _, epochs = gnn.fit(g, resume=False)
+    assert epochs == 3 and (tmp_path / "best.pt").exists()
+    monkeypatch.setattr(gnn, "EPOCHS", 5)
+    _, epochs = gnn.fit(g, resume=True)
+    assert epochs == 5

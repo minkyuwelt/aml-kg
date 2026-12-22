@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -159,7 +159,7 @@ detect-check: ## XGBoost 입력 점검: 특징 표 행·라벨 1 수·Neo4j 속�
 detect-sample: ## XGBoost 표본: 앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
 	uv run --extra ml --extra graph aml-detect xgb --sample $(G)
 
-detect-xgb: ## XGBoost 본 실행 → aml.alerts(model=xgb_graph). 10열만: G=--no-graph, GARG 17열 추가: G=--garg
+detect-xgb: ## XGBoost 본 실행 → aml.alerts(model=xgb_graph). 10열만: G=--no-graph, GARG 17열: G=--garg, GNN 33열: G=--gnn
 	uv run --extra ml --extra graph aml-detect xgb $(G)
 
 garg-check: ## GARG 사전 점검: 거래 쌍·허브 제거 수·허브에 닿는 세탁 사건·체크포인트 (쓰지 않음). stream + graph
@@ -170,6 +170,16 @@ garg-sample: ## GARG 표본: 계좌 1만 개 블록 밀도 계산 시간으로 �
 
 garg: ## GARG 본 실행 → Neo4j Account.garg_* 17열 (ADR 0012). 끊기면 make garg R=--resume
 	uv run --extra ml --extra graph aml-detect garg $(R)
+
+GNN_RUN = PYTORCH_ENABLE_MPS_FALLBACK=1 uv run --extra ml --extra graph --extra gnn aml-detect gnn
+gnn-check: ## GNN 사전 점검: 계좌·간선·특징 열·라벨 계좌·장치(mps/cpu)·체크포인트 (쓰지 않음). stream + graph
+	$(GNN_RUN) --check
+
+gnn-sample: ## GNN 표본: 계좌 1만 개 부분 그래프 1에폭 시간으로 전체 예상 (쓰지 않음)
+	$(GNN_RUN) --sample
+
+gnn: ## GNN 본 실행 → Neo4j Account.gnn_* 33열 (ADR 0013). 끊기면 make gnn R=--resume
+	$(GNN_RUN) $(R)
 
 tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~11, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular
 	uv run --extra ml --extra graph aml-detect tiers --fit --model $(or $(M),xgb_graph)

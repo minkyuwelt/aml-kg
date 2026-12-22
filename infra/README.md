@@ -87,6 +87,9 @@
 22. `make garg-check` → 거래 고유 쌍, 허브 제거 뒤 계좌·간선, 제거된 허브 수, **허브에 닿는 세탁 사건 / 전부 허브인 사건**(뒤가 0이어야 정상), Neo4j 접속. `OK`. stream + graph 프로필.
 23. `make garg-sample` → 계좌 1만 개 블록 밀도 계산 시간과 전체 예상 시간. `통과`. 그다음 `make garg` → 51만 계좌 계산(1만 개마다 `data/garg/`에 체크포인트, 끊기면 `make garg R=--resume`) → Neo4j `Account.garg_*` 17열(허브는 `garg_is_hub = 1`만). 끝줄 `통과`, 점수 1.0인 계좌 수와 상위 3이 보인다.
 24. `make detect-xgb G=--garg` → 29열 모델 `xgb_garg`(허브 계좌는 garg 열이 결측, `garg_is_hub`=1). 이어서 `make eval-hit A=--model=xgb_garg`, `make tiers-fit M=xgb_garg`로 88/113·🟢 57.3%와 비교(채택 규칙은 ADR 0012. 실측 결과 미채택, 비교군).
+25. `make gnn-check` → 계좌·간선(양방향), 특징 열 13(계좌 합 10 + 활동 일수 + GDS 2), **학습 기간 라벨 1 계좌 / 손실에서 뺀 계좌(평가 기간 세탁)**, 장치(mps/cpu), 체크포인트 에폭. `OK`. stream + graph 프로필, `gnn` extra 필요(`uv sync --extra gnn`).
+26. `make gnn-sample` → 앞 1만 계좌 부분 그래프 1에폭 시간과 50에폭 예상(최대). `통과`. 그다음 `make gnn` → 전체 배치 GraphSAGE 학습(에폭마다 `data/gnn/`에 체크포인트, 손실이 5에폭 연속 안 줄면 조기 종료, 끊기면 `make gnn R=--resume`) → Neo4j `Account.gnn_*` 33열. 끝줄 `통과`, 학습 라벨 1/0의 평균 점수가 보인다(1이 커야 정상).
+27. `make detect-xgb G=--gnn` → 45열 모델 `xgb_gnn`. 이어서 `make eval-hit A=--model=xgb_gnn`, `make tiers-fit M=xgb_gnn`으로 88/113·🟢 57.3%와 비교(채택 규칙은 ADR 0013, 적중·🟢 둘 다).
 
 ### 알아둘 것
 
