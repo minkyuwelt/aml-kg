@@ -171,7 +171,8 @@ garg-sample: ## GARG 표본: 계좌 1만 개 블록 밀도 계산 시간으로 �
 garg: ## GARG 본 실행 → Neo4j Account.garg_* 17열 (ADR 0012). 끊기면 make garg R=--resume
 	uv run --extra ml --extra graph aml-detect garg $(R)
 
-GNN_RUN = PYTORCH_ENABLE_MPS_FALLBACK=1 uv run --extra ml --extra graph --extra gnn aml-detect gnn
+# OMP_NUM_THREADS=1: 맥에서 torch CPU 병렬이 xgboost·sklearn의 OpenMP와 충돌해 세그폴트. 학습은 mps라 영향 적음.
+GNN_RUN = OMP_NUM_THREADS=1 PYTORCH_ENABLE_MPS_FALLBACK=1 uv run --extra ml --extra graph --extra gnn aml-detect gnn
 gnn-check: ## GNN 사전 점검: 계좌·간선·특징 열·라벨 계좌·장치(mps/cpu)·체크포인트 (쓰지 않음). stream + graph
 	$(GNN_RUN) --check
 
