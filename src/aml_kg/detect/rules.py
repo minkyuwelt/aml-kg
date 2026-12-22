@@ -1,0 +1,121 @@
+"""규칙 Cypher 4개(ADR 0016): 세탁 패턴 모양을 Neo4j에서 직접 찾는 비교군 탐지기.
+
+CYCLE          A→…→A 3~6단계, 거래가 시간 순서대로 이어지고 첫·끝 거래 차이 7일 이내.
+FAN_OUT        한 계좌가 같은 날(UTC) 서로 다른 계좌 K_FAN개 이상으로 송금.
+FAN_IN         그 반대. 같은 날 서로 다른 계좌 K_FAN개 이상에서 수신.
+GATHER_SCATTER 같은 날 K_GS개 이상에서 받은 뒤, 마지막 수신 48시간 안에 K_GS개 이상으로 송금.
+BIPARTITE·STACK·SCATTER-GATHER·RANDOM은 규칙으로 안 적는다(ADR 0016). 매개변수는 미리 고정.
+결과는 (계좌, 날짜)마다 걸린 규칙과 거래 id → aml.alerts model="rules". 라벨은 읽지 않는다.
+"""
+
+import time
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime
+
+import pyarrow as pa
+
+from aml_kg.eval.split import EVAL_START
+
+MODEL = "rules"
+K_FAN = 8  # 하루 상대 계좌 수. 라벨 사건 "사흘간 11개"(ADR 0007)를 하루 기준으로 낮춘 값
+K_GS = 4  # 모았다 흩기의 들어온·나간 상대 계좌 수
+CYCLE_HOPS = (3, 6)
+CYCLE_DAYS = 7
+GS_HOURS = 48
+# $start 이후 거래만. $limit은 표본(시작 계좌 수)용, 0이면 전체.
+FAN_OUT = """MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
+MATCH (a)-[s:SENT]->(b:Account) WHERE s.ts >= datetime($start)
+WITH a, date(s.ts) AS day, collect(DISTINCT b.id) AS peers, collect(s.tx_id) AS txs
+WHERE size(peers) >= $k
+RETURN a.id AS account, day, txs"""
+FAN_IN = FAN_OUT.replace("(a)-[s:SENT]->(b:Account)", "(a)<-[s:SENT]-(b:Account)")
+GATHER_SCATTER = """MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
+MATCH (x:Account)-[i:SENT]->(a) WHERE i.ts >= datetime($start)
+WITH a, date(i.ts) AS day, collect(DISTINCT x.id) AS froms,
+     collect(i.tx_id) AS ins, max(i.ts) AS last_in
+WHERE size(froms) >= $k
+MATCH (a)-[o:SENT]->(y:Account) WHERE o.ts > last_in AND o.ts <= last_in + duration({hours: $hours})
+WITH a, day, ins, collect(DISTINCT y.id) AS tos, collect(o.tx_id) AS outs
+WHERE size(tos) >= $k
+RETURN a.id AS account, day, ins + outs AS txs"""
+CYCLE = f"""MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
+MATCH (a)-[first:SENT]->(b:Account) WHERE first.ts >= datetime($start)
+MATCH p = (b)-[:SENT*{CYCLE_HOPS[0] - 1}..{CYCLE_HOPS[1] - 1}]->(a)
+WITH first, [first] + relationships(p) AS rs
+WHERE all(i IN range(0, size(rs) - 2) WHERE rs[i].ts < rs[i + 1].ts)
+  AND rs[-1].ts <= first.ts + duration({{days: $days}})
+UNWIND rs AS r
+RETURN startNode(r).id AS account, date(r.ts) AS day, [x IN rs | x.tx_id] AS txs"""
+RULES = {"CYCLE": CYCLE, "FAN_OUT": FAN_OUT, "FAN_IN": FAN_IN, "GATHER_SCATTER": GATHER_SCATTER}
+NO_LIMIT = 2**62  # Cypher LIMIT은 0이 "없음"이 아니라 "0건"이라 큰 수로
+
+
+@dataclass(frozen=True)
+class Hit:
+    rule: str
+    account: str
+    day: date
+    tx_ids: tuple[str, ...]
+
+
+def params(limit: int = 0, start: datetime = EVAL_START) -> dict:
+    return {
+        "start": start.isoformat(), "limit": limit or NO_LIMIT, "k": K_FAN,
+        "hours": GS_HOURS, "days": CYCLE_DAYS,
+    }  # fmt: skip
+
+
+def run_rule(driver, name: str, limit: int = 0) -> tuple[list[Hit], float]:
+    """규칙 하나를 돌려 적중 목록과 걸린 초. GATHER_SCATTER는 k가 다르다."""
+    p = params(limit)
+    if name == "GATHER_SCATTER":
+        p["k"] = K_GS
+    t0 = time.perf_counter()
+    records, _, _ = driver.execute_query(RULES[name], **p)
+    hits = [
+        Hit(name, r["account"], r["day"].to_native(), tuple(str(t) for t in r["txs"]))
+        for r in records
+    ]
+    return hits, time.perf_counter() - t0
+
+
+def aggregate(hits: list[Hit]) -> dict[tuple[str, date], tuple[set[str], set[str]]]:
+    """(계좌, 날짜) → (걸린 규칙들, 거래 id들). 같은 순환이 여러 시작점에서 나와도 한 번."""
+    out: dict = defaultdict(lambda: (set(), set()))
+    for h in hits:
+        rules, txs = out[(h.account, h.day)]
+        rules.add(h.rule)
+        txs.update(h.tx_ids)
+    return out
+
+
+def score(rules: set[str], txs: set[str]) -> float:
+    """걸린 규칙 수가 주, 거래 수가 동점 처리. 예산 N 안에 들어가는 순서를 정하려는 것뿐이다."""
+    return len(rules) + min(len(txs), 999) / 1000
+
+
+def alerts(hits: list[Hit], snapshot_id: int) -> pa.Table:
+    """aml.alerts 모양. evidence_ids는 tx:… 와 rule:… 를 합친다. 비면 예외."""
+    agg = aggregate(hits)
+    if not agg:
+        raise ValueError("규칙에 걸린 (계좌, 날짜)가 없다")
+    keys = sorted(agg)
+    return pa.table(
+        {
+            "model": pa.array([MODEL] * len(keys), pa.string()),
+            "account": pa.array([k[0] for k in keys], pa.string()),
+            "alert_date": pa.array([k[1] for k in keys], pa.date32()),
+            "score": pa.array([score(*agg[k]) for k in keys], pa.float64()),
+            "tier": pa.array([None] * len(keys), pa.string()),
+            "evidence_ids": pa.array(
+                [
+                    sorted(f"rule:{r}:{k[0]}:{k[1]}" for r in agg[k][0])
+                    + sorted(f"tx:{t}" for t in agg[k][1])
+                    for k in keys
+                ],
+                pa.list_(pa.string()),
+            ),
+            "snapshot_id": pa.array([snapshot_id] * len(keys), pa.int64()),
+        }
+    )

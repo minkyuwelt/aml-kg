@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn agent-check agent-cypher agent-draft agent-metrics mcp
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules agent-check agent-cypher agent-draft agent-metrics mcp
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -181,6 +181,15 @@ gnn-sample: ## GNN 표본: 계좌 1만 개 부분 그래프 1에폭 시간으로
 
 gnn: ## GNN 본 실행 → Neo4j Account.gnn_* 33열 (ADR 0013). 끊기면 make gnn R=--resume
 	$(GNN_RUN) $(R)
+
+rules-check: ## 규칙 Cypher 사전 점검: 평가 기간 간선 수 (쓰지 않음). stream + graph
+	uv run --extra ml --extra graph aml-detect rules --check
+
+rules-sample: ## 규칙 Cypher 표본: 계좌 1만 개로 규칙별 시간·적중 수 (쓰지 않음)
+	uv run --extra ml --extra graph aml-detect rules --sample
+
+rules: ## 규칙 Cypher 4개 본 실행 → aml.alerts model=rules (ADR 0016). 채점: make eval-hit A=--model=rules
+	uv run --extra ml --extra graph aml-detect rules
 
 tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~11, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular
 	uv run --extra ml --extra graph aml-detect tiers --fit --model $(or $(M),xgb_gnn)
