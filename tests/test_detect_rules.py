@@ -19,7 +19,8 @@ HITS = [
 
 def test_queries_are_read_only_and_parameterized():
     for q in rules.RULES.values():
-        assert q.startswith("MATCH") and "$start" in q and "$limit" in q
+        assert q.startswith("MATCH") and "localdatetime($start)" in q and "$limit" in q
+        assert "datetime($start)" not in q.replace("localdatetime", "")
         assert not re.search(r"\b(CREATE|MERGE|SET|DELETE|REMOVE|DROP)\b", q)
     assert "*2..5" in rules.CYCLE  # 첫 간선 + 2~5 = 3~6단계
 

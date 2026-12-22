@@ -25,13 +25,13 @@ CYCLE_DAYS = 7
 GS_HOURS = 48
 # $start 이후 거래만. $limit은 표본(시작 계좌 수)용, 0이면 전체.
 FAN_OUT = """MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
-MATCH (a)-[s:SENT]->(b:Account) WHERE s.ts >= datetime($start)
+MATCH (a)-[s:SENT]->(b:Account) WHERE s.ts >= localdatetime($start)
 WITH a, date(s.ts) AS day, collect(DISTINCT b.id) AS peers, collect(s.tx_id) AS txs
 WHERE size(peers) >= $k
 RETURN a.id AS account, day, txs"""
 FAN_IN = FAN_OUT.replace("(a)-[s:SENT]->(b:Account)", "(a)<-[s:SENT]-(b:Account)")
 GATHER_SCATTER = """MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
-MATCH (x:Account)-[i:SENT]->(a) WHERE i.ts >= datetime($start)
+MATCH (x:Account)-[i:SENT]->(a) WHERE i.ts >= localdatetime($start)
 WITH a, date(i.ts) AS day, collect(DISTINCT x.id) AS froms,
      collect(i.tx_id) AS ins, max(i.ts) AS last_in
 WHERE size(froms) >= $k
@@ -40,7 +40,7 @@ WITH a, day, ins, collect(DISTINCT y.id) AS tos, collect(o.tx_id) AS outs
 WHERE size(tos) >= $k
 RETURN a.id AS account, day, ins + outs AS txs"""
 CYCLE = f"""MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
-MATCH (a)-[first:SENT]->(b:Account) WHERE first.ts >= datetime($start)
+MATCH (a)-[first:SENT]->(b:Account) WHERE first.ts >= localdatetime($start)
 MATCH p = (b)-[:SENT*{CYCLE_HOPS[0] - 1}..{CYCLE_HOPS[1] - 1}]->(a)
 WITH first, [first] + relationships(p) AS rs
 WHERE all(i IN range(0, size(rs) - 2) WHERE rs[i].ts < rs[i + 1].ts)
