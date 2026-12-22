@@ -35,6 +35,8 @@ def test_neighbor_facts_dedupe_accounts_and_never_empty():
     ]  # fmt: skip
     facts = tools.neighbor_facts("1:A", rows)
     assert [f.id for f in facts] == ["tx:10", "acct:1:B", "tx:11"]
+    self_tx = {**rows[0], "to_id": "1:A", "nb": "1:A"}  # 자기 송금: tx는 남고 acct:1:A는 안 만든다
+    assert [f.id for f in tools.neighbor_facts("1:A", [self_tx])] == ["tx:10"]
     assert facts[0].text == "09/10 14:02 1:A→1:B 9,800 US Dollar"
     assert tools.neighbor_facts("1:A", [])[0].text == "거래 그래프에 이웃 없음"
 

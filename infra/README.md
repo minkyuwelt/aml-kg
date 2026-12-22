@@ -91,6 +91,7 @@
 26. `make gnn-sample` → 앞 1만 계좌 부분 그래프 1에폭 시간과 최대 에폭(200)까지 예상. `통과`. 그다음 `make gnn` → 전체 배치 GraphSAGE 학습(에폭마다 `data/gnn/`에 체크포인트, 손실이 5에폭 연속 안 줄면 조기 종료, 끊기면 `make gnn R=--resume`) → Neo4j `Account.gnn_*` 33열. 끝줄 `통과`, 학습 라벨 1/0의 평균 점수가 보인다(1이 커야 정상).
 27. `make detect-xgb G=--gnn` → 45열 모델 `xgb_gnn`. 이어서 `make eval-hit A=--model=xgb_gnn`, `make tiers-fit M=xgb_gnn`으로 88/113·🟢 57.3%와 비교(채택 규칙은 ADR 0012 6항, 적중·🟢 둘 다). 2026-12-22 실측 93/113·🟢 58.0%로 **기본 모델 채택**: `make tiers`·`make eval-hit`·`make eval-misses`의 기본 model이 `xgb_gnn`.
 28. `make agent-check A=<계좌> D=<날짜>` → 경보 하나에 조사 도구 3개(경보·이웃·제재)를 불러 근거 꾸러미 표. 계좌·날짜는 `make eval-misses` 출력이나 `aml.alerts`에서 하나 고른다(ADR 0014). `make mcp`는 MCP 서버(stdio).
+29. `make llm-serve`(다른 터미널) → `make agent-draft A=<계좌> D=<날짜>` → 순서도 전체. 초안이 보이고 승인 여부를 물으면 y/n. `str:D-… status=approved|rejected`가 나오면 통과(ADR 0015).
 
 ### 알아둘 것
 

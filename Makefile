@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn agent-check agent-cypher mcp
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn agent-check agent-cypher agent-draft mcp
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -195,6 +195,9 @@ agent-check: ## 경보 하나에 도구 3개(경보·이웃·제재)를 불러 �
 
 agent-cypher: ## 읽기 전용 Cypher 한 줄. make agent-cypher Q="MATCH (a:Account) RETURN a.id LIMIT 3"
 	$(AGENT_RUN) cypher "$(Q)"
+
+agent-draft: ## 순서도 전체: 꾸러미 → LLM 초안 → 인용 검사 → 저장 → 승인/반려 질문. llama-server 필요(make llm-serve). make agent-draft A=계좌 D=날짜
+	$(AGENT_RUN) draft --account $(A) --date $(D) $(if $(X),--decision $(X))
 
 mcp: ## MCP 서버(stdio) 띄우기. Claude Desktop 등 외부 클라이언트 설정용. Ctrl-C로 종료
 	uv run --extra agent --extra graph aml-mcp

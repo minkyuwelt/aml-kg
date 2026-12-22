@@ -38,8 +38,10 @@ STR_DRAFTS = pa.schema(
         pa.field("cited_ids", pa.list_(pa.string()), nullable=False),
         pa.field("status", pa.string(), nullable=False),  # draft | approved | rejected. 제출 없음
         pa.field("created_at", pa.timestamp("us"), nullable=False),
+        pa.field("decided_at", pa.timestamp("us"), nullable=True),  # 승인·반려 시각
     ]
 )
+DECISIONS = ("approved", "rejected")
 
 
 def _ident(value: str) -> str:
@@ -104,7 +106,7 @@ def neighbor_facts(account: str, rows: list[dict]) -> list[Fact]:
         ts = r["ts"].strftime("%m/%d %H:%M") if hasattr(r["ts"], "strftime") else str(r["ts"])[:16]
         text = f"{ts} {r['from_id']}→{r['to_id']} {r['amount']:,.0f} {r['currency']}"
         facts.append(Fact(f"tx:{r['tx_id']}", "transaction", text))
-        if r["nb"] not in seen:
+        if r["nb"] not in seen and r["nb"] != account:  # 자기 송금의 자기 자신은 이웃이 아니다
             seen.add(r["nb"])
             pr = f", pagerank {r['pagerank']:.4f}" if r.get("pagerank") is not None else ""
             facts.append(
@@ -206,7 +208,24 @@ def draft_table(account: str, alert_date: date, body: str, cited_ids: list[str])
         {
             "draft_id": [draft_id], "account": [account], "alert_date": [alert_date],
             "body": [body], "cited_ids": [sorted(set(cited_ids))], "status": ["draft"],
-            "created_at": [datetime.now(UTC).replace(tzinfo=None)],
+            "created_at": [_now()], "decided_at": [None],
         },
         schema=STR_DRAFTS,
     )  # fmt: skip
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+# ── 6. decide_str_draft: 사람이 승인·반려. 제출 아님 ──────────────────────────
+def decide_str_draft(draft_id: str, status: str) -> Fact:
+    if status not in DECISIONS:
+        raise ValueError(f"status는 {DECISIONS} 중 하나")
+    rows = lake.read("aml", "str_drafts", where=f"draft_id = '{_ident(draft_id)}'").to_pylist()
+    if not rows:
+        raise LookupError(f"초안 없음: {draft_id}")
+    row = {**rows[0], "status": status, "decided_at": _now()}
+    table = pa.Table.from_pylist([row], schema=STR_DRAFTS)
+    lake.overwrite(lake.catalog(), "aml", "str_drafts", table, where=f"draft_id = '{draft_id}'")
+    return Fact(f"str:{draft_id}", "str_draft", f"status={status}")
