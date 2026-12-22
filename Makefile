@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules agent-check agent-cypher agent-draft agent-metrics mcp
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules agent-check agent-cypher agent-draft agent-metrics
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -210,9 +210,6 @@ agent-draft: ## 순서도 전체: 꾸러미 → LLM 초안 → 인용 검사 →
 
 agent-metrics: ## STR 3중 지표(ADR 0009): 초안 1회 → 인용 유효율·증거 지지율. 반사실까지: make agent-metrics A=계좌 D=날짜 C=-c
 	$(AGENT_RUN) metrics --account $(A) --date $(D) $(C)
-
-mcp: ## MCP 서버(stdio) 띄우기. Claude Desktop 등 외부 클라이언트 설정용. Ctrl-C로 종료
-	uv run --extra agent --extra graph aml-mcp
 
 graph-count: ## Neo4j 라벨별 노드 수·관계 수
 	@docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only --format plain "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS n ORDER BY label UNION ALL MATCH ()-[r]->() RETURN type(r) AS label, count(*) AS n ORDER BY label"

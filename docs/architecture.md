@@ -34,7 +34,6 @@ flowchart LR
     AG[LangGraph 에이전트<br/>근거 꾸러미 → STR 초안]
     LL[llama-server<br/>Qwen3.5-9B, Metal]
     UI[조사관 콘솔<br/>Next.js]
-    MCP[MCP 서버]
   end
 
   CSV --> RP --> K
@@ -51,7 +50,6 @@ flowchart LR
   AG <--> LL
   AG --> NE
   AG --> TR
-  AG --> MCP
 ```
 
 ## 2. 들어오는 데이터
@@ -91,7 +89,7 @@ flowchart LR
 | 7 | 점수 | `account_day_features` + Neo4j 그래프 속성(GDS 2열, GARG 17열 `aml-detect garg` ADR 0012, GNN 33열 `aml-detect gnn` ADR 0013) → XGBoost, MLflow 기록 | 3·5·6의 특징 + 라벨(학습 시) | 경보 점수 |
 | 8 | 구간 분류 | Python 상수 경계 | 점수 | 🟢/🟡/🔴 + 근거 ID 목록 |
 | 9 | 조사 | LangGraph + llama-server (`aml-agent draft`, ADR 0015) | 경보(계좌, 날짜) | 도구 3개 → 초안 → 인용 검사(최대 3회) → `str_drafts` draft → 승인·반려 interrupt |
-| 10 | 화면·공개 | Next.js + AG-UI, MCP | 8·9의 결과 | 경보 큐, 그래프, 승인 버튼; 외부 AI용 도구 |
+| 10 | 화면 | Next.js + AG-UI | 8·9의 결과 | 경보 큐, 그래프, 승인 버튼 (MCP 공개는 ADR 0017로 제외) |
 
 ## 5. 계약 (서로 다른 부품이 주고받는 형식)
 
@@ -196,7 +194,6 @@ src/aml_kg/
   match/     6  Splink 설정, LLM 판정
   detect/    7·8 특징 결합, 모델, 구간 경계, 규칙 Cypher 4개(rules.py)
   agent/     9  조사 도구(tools.py), 근거 꾸러미·인용 검사(facts.py), LangGraph 순서도(graph.py), LLM(llm.py), 3중 지표(metrics.py), CLI
-  mcp/       10 MCP 서버(MCPServer, stdio): 도구 5개 공개
   eval/      평가 세트 분할, 지표
 infra/       Docker 프로필, Flink SQL
 console/     10 Next.js

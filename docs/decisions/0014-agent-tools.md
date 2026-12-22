@@ -2,6 +2,8 @@
 
 날짜: 2026-12-22 · 상태: 채택 · 참고: docs/tech-stack.md 결정 7, docs/architecture.md 5.4, `.claude/rules/safety.md`
 
+> 6항(MCP 공개)은 → 0017로 대체. 도구 5개 자체와 나머지 항은 유효.
+
 ## 상황
 탐지 모델(xgb_gnn, ADR 0013)이 경보를 내면 조사관이 "왜 경보인가"를 모은다. 3주차는 이 조사를 돕는 에이전트다.
 원칙은 "모델은 읽고, 코드가 결정하고, 사람이 승인한다": LLM이 DB를 직접 뒤지거나 STR을 제출하면 안 되고,
@@ -28,8 +30,8 @@
    사용자는 4주차에 추가한다(지금은 가드가 유일한 벽이라는 점을 기록).
 5. **STR 초안 표 `aml.str_drafts`**: `draft_id, account, alert_date, body, cited_ids, status, created_at`. `status`는 `draft|approved|rejected`
    뿐, 제출 열·제출 함수 없음(safety). `draft_id`는 계좌·날짜·본문 해시라 같은 초안을 두 번 저장해도 한 행.
-6. **공개는 MCP Python SDK 2.x `MCPServer`(stdio)** 하나. LangGraph 순서도도 같은 `agent/tools.py` 함수를 부른다(두 경로가 한 구현).
-7. **라벨 금지.** `agent/`, `mcp/`는 `eval.*`·`detect/labels.py`를 import하지 않는다(테스트 아님, 규칙 파일로 고정).
+6. ~~**공개는 MCP Python SDK 2.x `MCPServer`(stdio)** 하나.~~ → **0017로 대체(MCP 제거)**. LangGraph 순서도도 같은 `agent/tools.py` 함수를 부른다(두 경로가 한 구현).
+7. **라벨 금지.** `agent/`는 `eval.*`·`detect/labels.py`를 import하지 않는다(테스트 아님, 규칙 파일로 고정).
 
 ## 이유
 - id 문법을 하나로 두면 인용 검사·화면 표시·MCP 응답이 모두 같은 코드를 쓴다. 5.4의 초안 형식(`path:1`, `match:7`)은 종류별

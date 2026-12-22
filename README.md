@@ -24,7 +24,6 @@ flowchart LR
   NE & TR --> MD[XGBoost / GNN<br/>점수] --> TI[🟢🟡🔴<br/>코드가 분류] --> UI[조사관 콘솔<br/>Next.js]
   UI --> AG[LangGraph 에이전트<br/>근거 꾸러미 → STR 초안 → 승인]
   AG <--> LL[llama-server<br/>로컬 LLM]
-  AG --> MCP[MCP 서버]
 ```
 
 거래 한 건의 여정을 한 줄로 쓰면: **CSV → Kafka(벨트) → Flink(작업자) → Iceberg(원본 창고)와 Neo4j(관계도) → 특징·매칭 → 점수 → 코드가 세 구간으로 → 조사관이 여는 건만 에이전트가 근거를 모아 초안 → 사람이 승인.**
@@ -40,7 +39,7 @@ flowchart LR
 | XGBoost → PyG GNN | 경보 점수. 기준선 vs 도전, GNN은 기준선을 넘을 때만 채택 |
 | LangGraph + llama-server | 조사 흐름(근거 수집 → 초안 → 사람 승인 interrupt), 로컬 LLM |
 | MLflow 3 | 모델 실험과 에이전트 trace 기록 |
-| Next.js + AG-UI, MCP | 조사관 콘솔(경보 큐·그래프·승인 버튼), 외부 AI용 도구 공개 |
+| Next.js + AG-UI | 조사관 콘솔(경보 큐·그래프·승인 버튼) |
 
 단계별 입출력, 메시지·테이블·그래프 스키마, 근거 꾸러미 형식은 [`docs/architecture.md`](docs/architecture.md). 기술을 고른 이유와 비교군은 [`docs/tech-stack.md`](docs/tech-stack.md).
 
@@ -64,7 +63,7 @@ docs/
   decisions/              결정 기록 ADR
   runs/                   실측 기록 (숫자의 출처)
 infra/               docker-compose.yml(프로필), 서비스 설정, Flink SQL
-src/aml_kg/          replay / lake / graph / match / detect / agent / mcp / eval
+src/aml_kg/          replay / lake / graph / match / detect / agent / eval
 scripts/             CLI 스크립트, 환경 점검, 훅
 tests/               pytest (integration 마커는 서비스 필요)
 console/             Next.js 조사관 콘솔 (2주차부터)
@@ -127,7 +126,7 @@ make up P=stream
 - [ ] 1주차 데이터·스트림·온톨로지 (주제 변경 창 12/14)
 - [ ] 2주차 그래프·탐지 기준선 (MVP)
 - [ ] 3주차 GNN·에이전트·콘솔
-- [ ] 4주차 MCP·평가·마무리
+- [ ] 4주차 평가·마무리
 
 ## 데이터와 라이선스
 
