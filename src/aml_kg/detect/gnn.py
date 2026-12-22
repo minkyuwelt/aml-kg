@@ -1,22 +1,35 @@
 """GraphSAGE 계좌 임베딩(ADR 0013). 도전 모델, 비교군 3.
 
 계좌 그래프(무방향 거래 쌍)에 계좌 특징을 얹고 GraphSAGE 2층으로 "2단계 이웃까지의 모양"을 HIDDEN개
-숫자로 압축한다(귀납형: 학습 때 없던 계좌도 같은 식으로 임베딩). 라벨은 보정 기간 세탁 계좌만 쓰고,
+숫자로 압축한다(귀납형: 학습 때 없던 계좌도 같은 식으로 임베딩). 라벨은 XGBoost와 같은 학습 기간
+(EVAL_START 이전) 세탁 계좌만 쓰고 평가 기간 세탁 계좌는 손실에서 뺀다(평가 정보 누출 방지).
 결과 임베딩 + 계좌 점수는 Neo4j Account.gnn_* 에 저장해 XGBoost 열로 붙인다(xgb_gnn).
 그래프가 메모리에 다 들어가므로(계좌 42만·간선 52만) 이웃 표본 추출 없이 전체 배치로 학습한다.
 """
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 import torch
 from torch import Tensor
 from torch_geometric.nn import SAGEConv
 
-HIDDEN = 32
+from aml_kg import lake
+from aml_kg.detect.data import DAY_COLUMNS, GNN_COLUMNS, GNN_HIDDEN, TABLE, graph_features
+from aml_kg.eval.split import EVAL_START
+
+HIDDEN = GNN_HIDDEN
 EPOCHS = 50
 LR = 0.01
-COLUMNS = (*(f"gnn_{i}" for i in range(HIDDEN)), "gnn_score")
+PATIENCE = 5  # 손실이 이만큼 연속으로 안 줄면 멈춘다
+COLUMNS = GNN_COLUMNS
+CHECKPOINT_DIR = Path("data/gnn")
+MEAN_COLUMNS = ("rapid_out_ratio_2h",)  # 비율은 평균, 나머지는 합
+WRITE = "UNWIND $rows AS r MATCH (a:Account {id: r.id}) SET a += r.props"
 
 
 @dataclass(frozen=True)
@@ -70,23 +83,16 @@ def make_graph(
 
 
 def train(g: Graph, epochs: int = EPOCHS, on_epoch=None) -> tuple[Sage, list[float]]:
-    """전체 배치 학습. 양성이 드물어 pos_weight = 음성/양성. 에폭마다 on_epoch(epoch, loss)."""
+    """체크포인트 없는 전체 배치 학습(테스트·표본용). 양성이 드물어 pos_weight = 음성/양성."""
     model = Sage(g.x.shape[1])
     opt = torch.optim.Adam(model.parameters(), lr=LR)
-    y, m = g.y[g.train_mask], g.train_mask
-    pos = y.sum().clamp(min=1)
-    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=(len(y) - pos) / pos)
+    pos = g.y[g.train_mask].sum().clamp(min=1)
+    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=(g.train_mask.sum() - pos) / pos)
     losses = []
     for epoch in range(epochs):
-        model.train()
-        opt.zero_grad()
-        _, logit = model(g.x, g.edge_index)
-        loss = loss_fn(logit[m], y)
-        loss.backward()
-        opt.step()
-        losses.append(float(loss.detach()))
+        losses.append(_step(model, opt, loss_fn, g))
         if on_epoch:
-            on_epoch(epoch, float(loss))
+            on_epoch(epoch, losses[-1])
     return model, losses
 
 
@@ -96,3 +102,93 @@ def embed(model: Sage, g: Graph) -> np.ndarray:
     model.eval()
     h, logit = model(g.x, g.edge_index)
     return torch.cat([h, torch.sigmoid(logit).unsqueeze(-1)], dim=1).numpy()
+
+
+def node_features(driver) -> pa.Table:
+    """계좌마다 특징 표 10열의 기간 합(비율은 평균) + 활동 일수 + GDS 2열. account 열이 첫 열."""
+    feats = lake.read("aml", TABLE, ("account", "day", *DAY_COLUMNS))
+    aggs = [(c, "mean" if c in MEAN_COLUMNS else "sum") for c in DAY_COLUMNS] + [("day", "count")]
+    t = feats.group_by("account").aggregate(aggs)
+    t = t.rename_columns(["account", *DAY_COLUMNS, "n_days"])
+    g = graph_features(driver)
+    if g.num_rows == 0:
+        raise SystemExit("Neo4j에 pagerank가 없다. `make gds`를 먼저")
+    return t.join(g, "account", join_type="left outer")
+
+
+def positives(laundering: pa.Table) -> tuple[set[str], set[str]]:
+    """(학습 기간 세탁 계좌, 평가 기간 세탁 계좌). 앞은 라벨 1, 뒤는 손실에서 뺀다."""
+    before = pc.less(laundering["day"], pa.scalar(EVAL_START.date(), pa.date32()))
+    train = set(laundering.filter(before)["account"].to_pylist())
+    later = set(laundering.filter(pc.invert(before))["account"].to_pylist())
+    return train, later - train
+
+
+def build(pairs: pa.Table, feats: pa.Table, laundering: pa.Table) -> Graph:
+    """거래 쌍 + 계좌 특징 + 라벨 → Graph. 특징 표에 없는 계좌는 특징 0."""
+    ids = sorted(set(pairs["a"].to_pylist()) | set(pairs["b"].to_pylist()))
+    table = pa.table({"account": ids}).join(feats, "account", join_type="left outer")
+    table = table.sort_by("account")
+    cols = [c for c in table.column_names if c != "account"]
+    x = np.column_stack([table[c].to_numpy(zero_copy_only=False).astype("float64") for c in cols])
+    train, later = positives(laundering)
+    return make_graph(
+        ids, list(zip(pairs["a"].to_pylist(), pairs["b"].to_pylist(), strict=True)), x, train,
+        trainable=set(ids) - later,
+    )  # fmt: skip
+
+
+def subgraph(g: Graph, n: int) -> Graph:
+    """앞 n개 노드와 그 사이 간선만(표본 실행용)."""
+    keep = g.edge_index.lt(n).all(dim=0)
+    return Graph(g.ids[:n], g.x[:n], g.edge_index[:, keep], g.y[:n], g.train_mask[:n])
+
+
+def device() -> torch.device:
+    return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+
+
+def fit(g: Graph, resume: bool, on_epoch=None) -> tuple[Sage, int]:
+    """체크포인트를 쓰며 학습. 손실이 PATIENCE 에폭 연속 안 줄면 멈추고 최고 상태로 돌린다."""
+    CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
+    model, state = Sage(g.x.shape[1]), {"epoch": 0, "best": float("inf"), "bad": 0}
+    if resume and (CHECKPOINT_DIR / "state.json").exists():
+        state = json.loads((CHECKPOINT_DIR / "state.json").read_text())
+        model.load_state_dict(torch.load(CHECKPOINT_DIR / "last.pt"))
+    opt = torch.optim.Adam(model.parameters(), lr=LR)
+    pos = g.y[g.train_mask].sum().clamp(min=1)
+    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=(g.train_mask.sum() - pos) / pos)
+    for epoch in range(state["epoch"], EPOCHS):
+        loss = _step(model, opt, loss_fn, g)
+        state["bad"] = 0 if loss < state["best"] else state["bad"] + 1
+        if loss < state["best"]:
+            state["best"] = loss
+            torch.save(model.state_dict(), CHECKPOINT_DIR / "best.pt")
+        state["epoch"] = epoch + 1
+        torch.save(model.state_dict(), CHECKPOINT_DIR / "last.pt")
+        (CHECKPOINT_DIR / "state.json").write_text(json.dumps(state))
+        if on_epoch:
+            on_epoch(epoch, loss)
+        if state["bad"] >= PATIENCE:
+            break
+    model.load_state_dict(torch.load(CHECKPOINT_DIR / "best.pt"))
+    return model, state["epoch"]
+
+
+def _step(model: Sage, opt, loss_fn, g: Graph) -> float:
+    model.train()
+    opt.zero_grad()
+    _, logit = model(g.x, g.edge_index)
+    loss = loss_fn(logit[g.train_mask], g.y[g.train_mask])
+    loss.backward()
+    opt.step()
+    return float(loss.detach())
+
+
+def write(driver, g: Graph, out: np.ndarray, chunk: int = 10_000) -> int:
+    """Neo4j Account에 gnn_* 속성(COLUMNS)으로. 계좌 수를 돌려준다."""
+    rows = [{"id": a, "props": dict(zip(COLUMNS, map(float, r), strict=True))}
+            for a, r in zip(g.ids, out, strict=True)]  # fmt: skip
+    for start in range(0, len(rows), chunk):
+        driver.execute_query(WRITE, rows=rows[start : start + chunk])
+    return len(rows)

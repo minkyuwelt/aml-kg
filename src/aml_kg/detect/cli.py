@@ -1,14 +1,16 @@
 """탐지 CLI. 예: uv run aml-detect xgb --sample (make detect-sample)
 
 xgb  XGBoost 기준선. --no-graph면 특징 표 10열만(xgb_tabular), 기본은 그래프 2열 추가(xgb_graph).
-     --garg면 GARG 17열까지(xgb_garg, 비교군 2).
+     --garg면 GARG 17열까지(xgb_garg, 비교군 2), --gnn이면 GNN 33열까지(xgb_gnn, 도전).
 garg GARG-AML식 모양 특징 17열 → Neo4j Account.garg_* (ADR 0012). --check / --sample / --resume
+gnn  GraphSAGE 임베딩 32열 + 계좌 점수 → Neo4j Account.gnn_* (ADR 0013). --check/--sample/--resume
      --check   특징 표·라벨·Neo4j 속성 수만 보고 끝(쓰지 않음)
      --sample  앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
 tiers aml.alerts의 tier를 코드 상수 경계(detect/tiers.py BOUNDS)로 채운다(ADR 0011).
      --fit     보정 기간에서 경계값을 계산해 출력만(BOUNDS에 옮겨 적는 값). 쓰지 않음
 """
 
+import json
 import time
 from typing import Annotated
 
@@ -32,7 +34,8 @@ Graph = Annotated[
 ]
 Fit = Annotated[bool, typer.Option("--fit", help="보정 기간에서 경계값 계산·출력만")]
 Garg = Annotated[bool, typer.Option("--garg", help="GARG 17열 추가(xgb_garg). --graph 필요")]
-Resume = Annotated[bool, typer.Option("--resume", help="data/garg 체크포인트에서 이어서")]
+Resume = Annotated[bool, typer.Option("--resume", help="data/<명령> 체크포인트에서 이어서")]
+Gnn = Annotated[bool, typer.Option("--gnn", help="GNN 33열 추가(xgb_gnn). --graph 필요")]
 ModelName = Annotated[str, typer.Option("--model", help="aml.alerts의 model")]
 SAMPLE_ROWS = 100_000
 
@@ -61,15 +64,26 @@ def main() -> None:
 
 @app.command("xgb")
 def xgb_cmd(
-    check_only: Check = False, sample: Sample = False, graph: Graph = True, with_garg: Garg = False
-) -> None:
+    check_only: Check = False, sample: Sample = False, graph: Graph = True,
+    with_garg: Garg = False, with_gnn: Gnn = False,
+) -> None:  # fmt: skip
     """XGBoost로 평가 기간 (계좌, 날짜) 점수를 매겨 aml.alerts에 쓴다. make features 뒤에."""
     t0 = time.time()
-    if with_garg and not graph:
-        raise SystemExit("--garg는 --graph와 함께")
-    name = "xgb_garg" if with_garg else "xgb_graph" if graph else "xgb_tabular"
+    if (with_garg or with_gnn) and not graph:
+        raise SystemExit("--garg/--gnn은 --graph와 함께")
+    if with_garg and with_gnn:
+        raise SystemExit("--garg와 --gnn은 하나만(모델마다 비교군 하나)")
+    name = (
+        "xgb_gnn"
+        if with_gnn
+        else "xgb_garg"
+        if with_garg
+        else "xgb_graph"
+        if graph
+        else "xgb_tabular"
+    )
     with console.status("특징 표·라벨 읽는 중"):
-        m = data.load(graph, SAMPLE_ROWS if sample else 0, with_garg)
+        m = data.load(graph, SAMPLE_ROWS if sample else 0, with_garg, with_gnn)
         laundering = labels.laundering_keys()
         y = labels.attach(m.keys, laundering)
     is_eval = m.is_eval
@@ -226,4 +240,77 @@ def garg_cmd(check_only: Check = False, sample: Sample = False, resume: Resume =
     console.print("[green]통과[/]" if ok else "[red]미달[/]")
     if ok:
         console.print("다음: make detect-xgb G=--garg")
+    raise typer.Exit(0 if ok else 1)
+
+
+@app.command("gnn")
+def gnn_cmd(check_only: Check = False, sample: Sample = False, resume: Resume = False) -> None:
+    """거래 쌍 + 계좌 특징 → GraphSAGE(학습 기간 라벨) → 계좌별 gnn_* 33열 → Neo4j. stream+graph."""
+    from aml_kg.detect import gnn  # torch는 여기서만 든다
+
+    t0 = time.time()
+    with console.status("거래 쌍·특징·라벨 읽는 중"):
+        driver = store.connect()
+        g = gnn.build(garg.pairs(), gnn.node_features(driver), labels.laundering_keys())
+    state_file = gnn.CHECKPOINT_DIR / "state.json"
+    done = json.loads(state_file.read_text())["epoch"] if resume and state_file.exists() else 0
+    info = {
+        "계좌 / 간선(양방향)": f"{len(g.ids):,} / {g.edge_index.shape[1] // 2:,}",
+        "특징 열(계좌 합 10 + 일수 + GDS 2)": g.x.shape[1],
+        "라벨 1 계좌(학습 기간) / 손실에서 뺀 계좌(평가 기간 세탁)":
+            f"{int(g.y.sum()):,} / {int((~g.train_mask).sum()):,}",
+        "장치": str(gnn.device()), "체크포인트 에폭 / 최대": f"{done} / {gnn.EPOCHS}",
+    }  # fmt: skip
+    console.print(_table("사전 점검", info))
+    if check_only:
+        driver.close()
+        return console.print("[green]OK[/]")
+    if sample:
+        driver.close()
+        return _gnn_sample(gnn, g, t0)
+    with Progress(console=console) as bar:
+        task = bar.add_task("에폭", total=gnn.EPOCHS, completed=done)
+        model, epochs = gnn.fit(
+            g,
+            resume,
+            on_epoch=lambda e, loss: bar.update(
+                task, completed=e + 1, description=f"에폭 (손실 {loss:.3f})"
+            ),
+        )
+    out = gnn.embed(model, g)
+    n = gnn.write(driver, g, out)
+    driver.close()
+    _gnn_finish(g, out, n, epochs, t0)
+
+
+def _gnn_sample(gnn, g, t0: float) -> None:
+    sub = gnn.subgraph(g, SAMPLE_ROWS // 10)
+    t1 = time.time()
+    gnn.train(sub, epochs=1)
+    secs = time.time() - t1
+    est = secs * len(g.ids) / len(sub.ids) * gnn.EPOCHS / 60
+    rows = {"표본 계좌 / 간선": f"{len(sub.ids):,} / {sub.edge_index.shape[1] // 2:,}",
+            "1에폭": f"{secs:,.1f}s", f"{gnn.EPOCHS}에폭 예상(최대)": f"{est:,.1f}분"}  # fmt: skip
+    console.print(_table(f"표본 ({time.time() - t0:,.1f}s)", rows))
+    console.print("[green]통과[/]")
+
+
+def _gnn_finish(g, out, n: int, epochs: int, t0: float) -> None:
+    score, y = out[:, -1], g.y.numpy()
+    rows = {
+        "쓴 계좌 = 그래프 계좌": f"{n:,} = {len(g.ids):,}",
+        "학습 에폭(조기 종료 포함)": epochs,
+        "점수 범위": f"{score.min():.3f} ~ {score.max():.3f}",
+        "평균 점수(학습 라벨 1 / 0)": _means(score, y),
+        "점수 0.5 이상 계좌": int((score >= 0.5).sum()),
+    }
+    console.print(_table(f"끝 검증 ({time.time() - t0:,.1f}s)", rows))
+    ok = (
+        n == len(g.ids)
+        and 0 <= score.min() <= score.max() <= 1
+        and score[y == 1].mean() > score[y == 0].mean()
+    )
+    console.print("[green]통과[/]" if ok else "[red]미달[/]")
+    if ok:
+        console.print("다음: make detect-xgb G=--gnn")
     raise typer.Exit(0 if ok else 1)

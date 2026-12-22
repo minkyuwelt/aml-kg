@@ -25,6 +25,9 @@ DAY_COLUMNS = (
     "cnt_non_usd_day", "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h",
 )  # fmt: skip
 GRAPH_COLUMNS = ("pagerank", "community_size")
+GNN_HIDDEN = 32  # detect/gnn.py가 쓴다. 여기 두는 이유: torch 없이도 열 이름을 알기 위해
+GNN_COLUMNS = (*(f"gnn_{i}" for i in range(GNN_HIDDEN)), "gnn_score")
+GNN_QUERY = "MATCH (a:Account) WHERE a.gnn_score IS NOT NULL RETURN a.id AS id, a {.*} AS p"
 GARG_QUERY = "MATCH (a:Account) WHERE a.garg_is_hub IS NOT NULL RETURN a.id AS id, a {.*} AS p"
 GRAPH_QUERY = (
     "MATCH (a:Account) WHERE a.pagerank IS NOT NULL"
@@ -64,8 +67,17 @@ def garg_features(driver) -> pa.Table:
     return pa.table({"account": [r["id"] for r in rows], **cols})
 
 
-def load(with_graph: bool, limit: int = 0, with_garg: bool = False) -> Matrix:
-    """특징 표(+그래프 속성 +GARG 속성)를 행렬로. limit > 0이면 앞 N행(표본)."""
+def gnn_features(driver) -> pa.Table:
+    """계좌별 GNN 33열(GNN_COLUMNS). 안 돌렸으면 0행."""
+    rows, _, _ = driver.execute_query(GNN_QUERY)
+    cols = {c: pa.array([r["p"].get(c) for r in rows], pa.float64()) for c in GNN_COLUMNS}
+    return pa.table({"account": [r["id"] for r in rows], **cols})
+
+
+def load(
+    with_graph: bool, limit: int = 0, with_garg: bool = False, with_gnn: bool = False
+) -> Matrix:
+    """특징 표(+그래프 속성 +GARG/GNN 속성)를 행렬로. limit > 0이면 앞 N행(표본)."""
     feats = lake.read("aml", TABLE)
     if limit:
         feats = feats.slice(0, limit)
@@ -74,6 +86,7 @@ def load(with_graph: bool, limit: int = 0, with_garg: bool = False) -> Matrix:
         driver = store.connect()
         g = graph_features(driver)
         gg = garg_features(driver) if with_garg else None
+        gnn = gnn_features(driver) if with_gnn else None
         driver.close()
         if g.num_rows == 0:
             raise SystemExit("Neo4j에 pagerank가 없다. `make gds`를 먼저 돌리거나 --no-graph")
@@ -84,9 +97,14 @@ def load(with_graph: bool, limit: int = 0, with_garg: bool = False) -> Matrix:
                 raise SystemExit("Neo4j에 garg_is_hub가 없다. `make garg`를 먼저")
             feats = feats.join(gg, "account", join_type="left outer")
             columns += garg.COLUMNS
+        if with_gnn:
+            if gnn.num_rows == 0:
+                raise SystemExit("Neo4j에 gnn_score가 없다. `make gnn`을 먼저")
+            feats = feats.join(gnn, "account", join_type="left outer")
+            columns += GNN_COLUMNS
     x = np.column_stack(
         [feats[c].to_numpy(zero_copy_only=False).astype("float64") for c in columns]
     )
-    base = len(DAY_COLUMNS) + len(GRAPH_COLUMNS)  # garg 열의 NaN(허브)은 결측으로 남긴다
+    base = len(DAY_COLUMNS) + len(GRAPH_COLUMNS)  # garg·gnn 열의 NaN(허브·그래프 밖)은 결측으로
     x[:, :base] = np.nan_to_num(x[:, :base])
     return Matrix(feats.select(["account", "day"]), x, columns)
