@@ -199,7 +199,7 @@ tiers: ## BOUNDS로 aml.alerts.tier 채우기 + 확인 기간(09-12~) 놓침 0 �
 
 AGENT_RUN = uv run --extra agent --extra graph aml-agent
 
-agent-check: ## 경보 하나에 도구 3개(경보·이웃·제재)를 불러 근거 꾸러미 표 (쓰지 않음). make agent-check A=계좌 D=2022-09-10
+agent-check: ## 경보 하나에 도구 4개(경보·규칙 패턴·이웃·제재)를 불러 근거 꾸러미 표 (쓰지 않음). make agent-check A=계좌 D=2022-09-10
 	$(AGENT_RUN) check --account $(A) --date $(D)
 
 agent-cypher: ## 읽기 전용 Cypher 한 줄. make agent-cypher Q="MATCH (a:Account) RETURN a.id LIMIT 3"

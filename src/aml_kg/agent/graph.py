@@ -1,6 +1,6 @@
 """조사 순서도(LangGraph, ADR 0015).
 
-gather(도구 3개) → draft(LLM) → check(인용) → save(draft) → approve(사람, interrupt) → 끝
+gather(도구 4개) → draft(LLM) → check(인용) → save(draft) → approve(사람, interrupt) → 끝
 check 실패 → draft 재시도(최대 MAX_TRIES). 끝내 실패면 failed.
 외부 의존(도구·LLM·저장)은 Deps로 주입해 테스트는 가짜로 돈다. 라벨은 읽지 않는다.
 State에는 평범한 값(str, dict, date)만 둔다. 체크포인터가 Fact 같은 우리 클래스를 저장하면
@@ -24,7 +24,7 @@ Decision = Literal["approved", "rejected"]
 
 @dataclass
 class Deps:
-    gather: Callable[[str, date], list[Fact]]  # 도구 3개를 차례로 부른다
+    gather: Callable[[str, date], list[Fact]]  # 도구 4개를 차례로 부른다
     draft: Callable[[str], str]  # 프롬프트 → 초안 본문
     save: Callable[[str, date, str, list[str]], Fact]  # tools.save_str_draft
     decide: Callable[[str, str], Fact]  # tools.decide_str_draft

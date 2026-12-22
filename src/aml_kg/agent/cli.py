@@ -1,6 +1,6 @@
 """에이전트 CLI. 예: uv run aml-agent check --account 1:A --date 2022-09-10
 
-check   경보 하나에 도구 3개(경보 → 이웃 → 제재)를 차례로 불러 근거 꾸러미를 표로.
+check   경보 하나에 도구 4개(경보 → 규칙 패턴 → 이웃 → 제재)를 차례로 불러 근거 꾸러미를 표로.
 draft   순서도 전체: 꾸러미 → LLM 초안 → 인용 검사 → 저장 → 사람 승인·반려 (llama-server 필요).
 cypher  읽기 전용 Cypher 한 줄.
 metrics 3중 지표(ADR 0009): 꾸러미 → 초안 1회(검사 없이) → 인용 유효율·증거 지지율, -c면 반사실도.
@@ -38,11 +38,12 @@ def _show(pack: Pack, title: str) -> None:
 
 @app.command("check")
 def check_cmd(account: Account, date_: Day, model: Model = DEFAULT_MODEL) -> None:
-    """도구 3개를 차례로 불러 근거 꾸러미를 만든다(쓰지 않음). stream + graph."""
+    """도구 4개를 차례로 불러 근거 꾸러미를 만든다(쓰지 않음). stream + graph."""
     t0 = time.time()
     day = date.fromisoformat(date_)
     driver = store.connect()
     pack = Pack(tools.get_alert(account, day, model))
+    pack.add(tools.match_patterns(account, day))
     pack.add(tools.get_neighbors(driver, account))
     pack.add(tools.check_sanctions(driver, account))
     driver.close()
@@ -56,7 +57,8 @@ def check_cmd(account: Account, date_: Day, model: Model = DEFAULT_MODEL) -> Non
 
 def _gather(driver) -> Callable[[str, date], list[Fact]]:
     def run(account: str, day: date) -> list[Fact]:
-        facts = tools.get_alert(account, day) + tools.get_neighbors(driver, account)
+        facts = tools.get_alert(account, day) + tools.match_patterns(account, day)
+        facts += tools.get_neighbors(driver, account)
         return facts + tools.check_sanctions(driver, account)
 
     return run

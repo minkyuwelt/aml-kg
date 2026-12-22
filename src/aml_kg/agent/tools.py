@@ -1,7 +1,8 @@
-"""조사 도구 5개(ADR 0014). 전부 Fact 목록을 돌려주고 비면 예외. 쓰기는 save_str_draft뿐.
+"""조사 도구 6개(ADR 0014). 전부 Fact 목록을 돌려주고 비면 예외. 쓰기는 save_str_draft뿐.
 
-IO 함수(get_alert, get_neighbors, check_sanctions, run_cypher_readonly, save_str_draft)와
-모양 함수(alert_facts, neighbor_facts, sanction_facts, …)를 나눠 모양 함수만 장난감으로 테스트한다.
+IO 함수(get_alert, match_patterns, get_neighbors, check_sanctions, run_cypher_readonly,
+save_str_draft)와 모양 함수(alert_facts, pattern_facts, neighbor_facts, sanction_facts, …)를 나눠
+모양 함수만 장난감으로 테스트한다.
 """
 
 import hashlib
@@ -15,6 +16,7 @@ from neo4j import Driver, RoutingControl
 
 from aml_kg import lake
 from aml_kg.agent.facts import Fact, require, review, sentences
+from aml_kg.detect import rules
 from aml_kg.detect.data import TABLE
 from aml_kg.eval.split import DEFAULT_MODEL
 
@@ -43,6 +45,15 @@ STR_DRAFTS = pa.schema(
     ]
 )
 DECISIONS = ("approved", "rejected")
+# 규칙 Cypher 4개(ADR 0016)가 무엇을 잡는지, 숫자·사실만. 문턱은 detect.rules 상수에서 가져온다.
+PATTERN_TEXT = {
+    "CYCLE": f"돈이 {rules.CYCLE_HOPS[0]}~{rules.CYCLE_HOPS[1]}단계를 시간순으로 거쳐 "
+    f"{rules.CYCLE_DAYS}일 안에 출발 계좌로 돌아옴",
+    "FAN_OUT": f"같은 날(UTC) 서로 다른 {rules.K_FAN}개 이상 계좌로 송금",
+    "FAN_IN": f"같은 날(UTC) 서로 다른 {rules.K_FAN}개 이상 계좌에서 입금",
+    "GATHER_SCATTER": f"{rules.GS_HOURS}시간 안에 {rules.K_GS}개 이상 계좌에서 받아 "
+    f"{rules.K_GS}개 이상 계좌로 보냄",
+}
 
 
 def _ident(value: str) -> str:
@@ -92,7 +103,31 @@ def feature_text(f: dict) -> str:
     )
 
 
-# ── 2. get_neighbors: 거래 상대와 거래 ───────────────────────────────────────
+# ── 2. match_patterns: 규칙 Cypher 4개 중 그날 걸린 것 ───────────────────────
+def match_patterns(account: str, alert_date: date) -> list[Fact]:
+    """aml.alerts의 model="rules" 행을 읽는다(라벨 아님, 규칙 코드가 쓴 것). 없으면 "없음" 사실."""
+    key = f"account = '{_ident(account)}' AND alert_date = '{alert_date}'"
+    rows = lake.read("aml", "alerts", where=f"model = '{rules.MODEL}' AND {key}").to_pylist()
+    return pattern_facts(account, alert_date, rows[0]["evidence_ids"] if rows else [])
+
+
+def pattern_facts(account: str, alert_date: date, evidence_ids: list[str]) -> list[Fact]:
+    names = sorted(e.split(":")[1] for e in evidence_ids if e.startswith("rule:"))
+    n_tx = sum(e.startswith("tx:") for e in evidence_ids)
+    if not names:
+        text = f"규칙 패턴 {len(PATTERN_TEXT)}개({', '.join(PATTERN_TEXT)}) 중 걸린 것 없음"
+        return [Fact(f"acct:{account}", "patterns", text)]
+    return [
+        Fact(
+            f"rule:{n}:{account}:{alert_date}",
+            "pattern",
+            f"규칙 {n}에 걸림: {PATTERN_TEXT.get(n, n)}. 관련 거래 {n_tx}건(규칙 합산)",
+        )
+        for n in names
+    ]
+
+
+# ── 3. get_neighbors: 거래 상대와 거래 ───────────────────────────────────────
 def get_neighbors(driver: Driver, account: str, hops: int = 1, limit: int = 50) -> list[Fact]:
     if hops not in (1, 2):
         raise ValueError("hops는 1 또는 2")
@@ -118,7 +153,7 @@ def neighbor_facts(account: str, rows: list[dict]) -> list[Fact]:
     return facts
 
 
-# ── 3. check_sanctions: 소유 고객 이름을 제재 명단과 완전 일치 대조 ──────────
+# ── 4. check_sanctions: 소유 고객 이름을 제재 명단과 완전 일치 대조 ──────────
 def check_sanctions(driver: Driver, account: str) -> list[Fact]:
     rows, _, _ = driver.execute_query(OWNER, id=account, routing_=RoutingControl.READ)
     owner = rows[0].data() if rows else None
@@ -164,7 +199,7 @@ def sanction_facts(account: str, owner: dict, hits: list[dict], entities: list[d
     return facts
 
 
-# ── 4. run_cypher_readonly: 읽기 전용 열람 창구 ────────────────────────────
+# ── 5. run_cypher_readonly: 읽기 전용 열람 창구 ────────────────────────────
 def guard_readonly(cypher: str) -> str:
     q = cypher.strip().rstrip(";")
     if not q.upper().startswith("MATCH"):
@@ -190,7 +225,7 @@ def cypher_facts(cypher: str, rows: list[dict]) -> list[Fact]:
     return [Fact(f"cypher:{key}:{i}", "cypher", d) for i, d in enumerate(dump, 1)]
 
 
-# ── 5. save_str_draft: 인용 검사 뒤 status=draft 저장. 제출 없음 ──────────────
+# ── 6. save_str_draft: 인용 검사 뒤 status=draft 저장. 제출 없음 ──────────────
 def save_str_draft(account: str, alert_date: date, body: str, cited_ids: list[str]) -> Fact:
     table = draft_table(account, alert_date, body, cited_ids)
     draft_id = table["draft_id"][0].as_py()
@@ -226,7 +261,7 @@ def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-# ── 6. decide_str_draft: 사람이 승인·반려. 제출 아님 ──────────────────────────
+# ── 7. decide_str_draft: 사람이 승인·반려. 제출 아님 ──────────────────────────
 def decide_str_draft(draft_id: str, status: str) -> Fact:
     if status not in DECISIONS:
         raise ValueError(f"status는 {DECISIONS} 중 하나")
