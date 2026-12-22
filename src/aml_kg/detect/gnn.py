@@ -23,7 +23,7 @@ from aml_kg.detect.data import DAY_COLUMNS, GNN_COLUMNS, GNN_HIDDEN, TABLE, grap
 from aml_kg.eval.split import EVAL_START
 
 HIDDEN = GNN_HIDDEN
-EPOCHS = 50
+EPOCHS = 200  # 50은 수렴 전 종료(2026-12-22 실측). 조기 종료가 보통 먼저 건다
 LR = 0.01
 PATIENCE = 5  # 손실이 이만큼 연속으로 안 줄면 멈춘다
 COLUMNS = GNN_COLUMNS
