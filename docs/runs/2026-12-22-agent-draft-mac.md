@@ -20,3 +20,26 @@
 - 버그 1건: CLI가 초안을 rich 서식으로 찍어 `[id]`가 화면에서 사라짐 → `markup=False`(#57). 저장본은 멀쩡했다.
 - 초안 생성 시간은 CLI가 안 찍어 기록 못 함 → #57에서 초(秒) 출력 추가.
 - pyiceberg "Delete operation did not match any records" 경고는 새 초안이라 지울 행이 없어서 나는 것, 무해 → 숨김(#57).
+
+## 2차 실측 (#57·#58 머지 후)
+
+같은 경보, 같은 명령. 표시 수정(#57)과 평가어 검사(#58)가 실제로 먹는지 확인.
+
+| 항목 | 1차 | 2차 |
+|---|---|---|
+| 시도 | 1회 | 1회 (20.0초) |
+| 인용 표시 | 화면에서 사라짐 | 문장 끝마다 보임 |
+| 평가어 | "높게" 있음 | 없음 |
+
+저장: `str_drafts` D-75c3dc6b, status draft → approved.
+
+초안 원문(모델 출력 그대로):
+
+> 계좌는 9 월 9 일 12,530 달러를 보냈고 10,693 유로와 8,923 유로를 송금하는 등 24 시간 내 2 건 12,530 달러(기준 금액 바로 아래 0 건)를 송금했습니다 [tx:4790069][tx:4790068][tx:151868][feat:…].
+> 해당 계좌는 9 월 9 일 06 시 56 분부터 20 시 33 분 사이에 4 개 계좌와 거래하며 내보낸 비율 0.50 을 기록했습니다 [tx:4409634][tx:4476585][tx:1369814][tx:1291544][feat:…].
+> 분석 모델 xgb_gnn 는 gnn_score, n_counterparties_day, sum_out_day 열에 크게 기여받아 0.999 점수를 산출했습니다 [feat:…#gnn_score][feat:…#n_counterparties_day][feat:…#sum_out_day][alert:…].
+
+### 판정
+- 통과. 프롬프트 지시만으로 첫 시도에 평가어 없이 나와 코드 검사의 재시도는 발동하지 않았다.
+- 경계선 표현 2개(검사 통과): "(기준 금액 바로 아래 0 건)"은 사실이지만 불필요한 말. "크게 기여받아"의 "크게"는 정도 표현이나, 목록에 넣으면 SHAP 기여도 설명까지 막혀 일단 두기로 함.
+- 새 경고 1건: 승인 단계에서 LangGraph가 "Deserializing unregistered type aml_kg.agent.facts.Fact from checkpoint … will be blocked in a future version"을 찍음. 체크포인터가 `State.facts`의 `Fact` 객체를 저장·복원할 때 나는 경고. 지금은 동작하나 다음 버전부터 막힘 → `facts`를 dict 목록으로 바꾸는 수정 필요(4주차 SQLite 체크포인터 전에).
