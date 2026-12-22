@@ -14,7 +14,7 @@ import pyarrow as pa
 from neo4j import Driver, RoutingControl
 
 from aml_kg import lake
-from aml_kg.agent.facts import Fact, require, sentences, uncited
+from aml_kg.agent.facts import Fact, require, review, sentences
 from aml_kg.detect.data import TABLE
 from aml_kg.eval.split import DEFAULT_MODEL
 
@@ -201,7 +201,7 @@ def save_str_draft(account: str, alert_date: date, body: str, cited_ids: list[st
 
 def draft_table(account: str, alert_date: date, body: str, cited_ids: list[str]) -> pa.Table:
     """인용 검사를 통과한 본문만 표로. 실패하면 어느 문장이 문제인지 담아 예외."""
-    problems = uncited(body, set(cited_ids))
+    problems = review(body, set(cited_ids))
     if problems:
         raise ValueError("초안 거부: " + " / ".join(problems))
     draft_id = "D-" + hashlib.sha1(f"{account}|{alert_date}|{body}".encode()).hexdigest()[:8]
