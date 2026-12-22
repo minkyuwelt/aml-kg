@@ -252,7 +252,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 
 | 결정 | 선정 | 비교군·조건 |
 |---|---|---|
-| 도구 공개 (중) | **MCP Python SDK** — `get_alert`, `expand_subgraph`, `screen_name`, `run_cypher_readonly`, `trino_query`, `draft_str` | FastAPI REST(기존): 웹 프런트가 주 사용자면 |
+| 도구 공개 (중) | **MCP Python SDK 2.x** — `get_alert`, `get_neighbors`, `check_sanctions`, `run_cypher_readonly`, `save_str_draft` (ADR 0014) | FastAPI REST(기존): 웹 프런트가 주 사용자면 |
 | 실험 추적 (중) | **MLflow 3** (Apache-2.0, 모델 레지스트리 + `mlflow.langgraph.autolog()`) | Langfuse(MIT, 추적 전용이면 더 가벼움) · Phoenix(ELv2, OpenTelemetry 표준이면) |
 | 실행 (낮음) | Docker Compose 프로필 + Makefile | kind(K8s): 4주 뒤 확장 과제 |
 

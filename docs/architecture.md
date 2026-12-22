@@ -144,6 +144,7 @@ flowchart LR
 | `tx_labels` | `tx_id` | `is_laundering`, 속한 `pattern_id` |
 | `patterns` | `pattern_id` | 패턴 종류(8종), 거래 수, 시작·끝 시각 |
 | `sanction_pairs` | `pair_id` | OpenSanctions Pairs 755,540쌍: 양쪽 엔티티(id·schema·이름 목록·생년·국적)와 `judgement`. 매칭 1차 정답지 |
+| `str_drafts` | `draft_id` | STR 초안: `account, alert_date, body, cited_ids, status(draft/approved/rejected), created_at`. 인용 검사 통과분만. 제출 없음(ADR 0014) |
 | `planted_matches` | `customer_id` | 심은 변형 정답: 어느 고객 이름이 어느 제재 엔티티의 어떤 변형(typo/swap/squash)인지. `make plant` |
 
 ### 5.3 그래프 스키마 (Neo4j)
@@ -158,15 +159,18 @@ flowchart LR
 ### 5.4 근거 꾸러미 (에이전트 입력)
 
 ```json
-{"alert_id": "AL-0001", "account": "A", "snapshot_id": 2,
- "facts": [
-   {"id": "tx:10482", "type": "transaction", "text": "12/3 14:02 A→B 9,800 USD"},
-   {"id": "path:1", "type": "cycle", "text": "A→B→C→A, 3단계, 72시간", "tx_ids": ["10482","10511","10530"]},
-   {"id": "match:7", "type": "sanction_match", "text": "p=0.91, 성·생년 일치, 국적 불일치"},
-   {"id": "feat:A:24h", "type": "window", "text": "24시간 내 기준 금액 바로 아래 송금 3회"}
- ]}
+{"facts": [
+   {"id": "alert:1:A:2022-09-10", "type": "alert", "text": "점수 0.931, 구간 🔴, 모델 xgb_gnn"},
+   {"id": "feat:1:A:2022-09-10", "type": "features", "text": "보낸 12건 48,000달러, … 2시간 내 내보낸 비율 0.90"},
+   {"id": "tx:10482", "type": "transaction", "text": "09/10 14:02 1:A→1:B 9,800 US Dollar"},
+   {"id": "acct:1:B", "type": "account", "text": "은행 1, 주체 individual, pagerank 0.2000"},
+   {"id": "sanction:Q1", "type": "sanction_match", "text": "명단 이름 'Jane Doe'(name, Person) 고객 'Jane Doe'와 완전 일치, 생년 일치, 국적 불일치"}
+ ],
+ "evidence_ids": ["alert:1:A:2022-09-10", "feat:1:A:2022-09-10", "tx:10482", "acct:1:B", "sanction:Q1"]}
 ```
-STR 초안의 모든 문장은 이 `id` 중 하나 이상을 `[id]`로 인용해야 하고, 자동 검사가 이를 확인한다.
+도구 5개(`get_alert`, `get_neighbors`, `check_sanctions`, `run_cypher_readonly`, `save_str_draft`, ADR 0014)가 이 사실을 만든다.
+id는 `종류:키` 한 문법(`alert`, `feat`, `tx`, `acct`, `sanction`, `cypher`, `str`). STR 초안의 모든 문장은 이 `id` 중 하나 이상을
+`[id]`로 인용해야 하고, `agent/facts.py`의 검사가 통과한 초안만 `aml.str_drafts`에 `status=draft`로 저장된다.
 
 ## 6. 실행 위치
 
@@ -191,8 +195,8 @@ src/aml_kg/
   graph/     4·5 온톨로지(ttl), SHACL, 적재기, GDS 호출
   match/     6  Splink 설정, LLM 판정
   detect/    7·8 특징 결합, 모델, 구간 경계
-  agent/     9  LangGraph 그래프, 근거 꾸러미, 인용 검사
-  mcp/       10 MCP 서버
+  agent/     9  조사 도구 5개(tools.py), 근거 꾸러미·인용 검사(facts.py), CLI. LangGraph 순서도는 다음 PR
+  mcp/       10 MCP 서버(MCPServer, stdio): 도구 5개 공개
   eval/      평가 세트 분할, 지표
 infra/       Docker 프로필, Flink SQL
 console/     10 Next.js
