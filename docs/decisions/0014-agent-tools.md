@@ -11,17 +11,18 @@
 "사실의 모양"(근거 꾸러미)을 LangGraph 순서도보다 먼저 고정해야 한다.
 
 ## 결정
-1. **도구 5개, 전부 `Fact(id, type, text)` 목록을 돌려주고 비면 예외.** 쓰기는 `save_str_draft`뿐이다.
+1. **도구 6개(처음 5개 + `match_patterns`, 2026-12-22 추가), 전부 `Fact(id, type, text)` 목록을 돌려주고 비면 예외.** 쓰기는 `save_str_draft`뿐이다.
 
 | 도구 | 입력 | 돌려주는 근거 id |
 |---|---|---|
 | `get_alert` | 계좌, 날짜, (모델) | `alert:계좌:날짜` 점수·구간, `feat:계좌:날짜` 그날 특징 10열 한 줄, `feat:…#열` 기여 열 |
+| `match_patterns` | 계좌, 날짜 | `rule:규칙:계좌:날짜` 규칙 Cypher 4개(ADR 0016) 중 그날 걸린 것, 조건 문장·관련 거래 수. 없으면 `acct:계좌` "걸린 것 없음" |
 | `get_neighbors` | 계좌, hops 1~2, limit | `tx:거래ID`(시각, 보낸→받은, 금액, 통화) · `acct:계좌`(은행, 주체, pagerank). 금액 큰 순 |
 | `check_sanctions` | 계좌 | `sanction:엔티티ID`(명단 이름·종류, 생년·국적 일치 여부) 또는 `acct:계좌` "완전 일치 없음" |
 | `run_cypher_readonly` | Cypher, limit≤200 | `cypher:쿼리해시:행번호` 행 JSON. `MATCH` 시작·쓰기 단어 금지 |
 | `save_str_draft` | 계좌, 날짜, 본문, 인용 id | `str:초안ID`. 문장마다 `[id]` 없거나 모르는 id면 저장 안 하고 예외 |
 
-2. **근거 id는 `종류:키` 한 가지 문법.** `alert`, `feat`, `tx`, `acct`, `sanction`, `cypher`, `str`. 인용 검사는 `[종류:키]` 정규식 하나로
+2. **근거 id는 `종류:키` 한 가지 문법.** `alert`, `feat`, `rule`, `tx`, `acct`, `sanction`, `cypher`, `str`. 인용 검사는 `[종류:키]` 정규식 하나로
    한다(`agent/facts.py`). 문장 나누기는 `.!?。` 뒤 공백 또는 줄바꿈.
 3. **제재 대조는 정규화(공백 정리·대소문자) 뒤 완전 일치만.** 확률 매칭(Splink)은 4주차 후보. 완전 일치도 "생년·국적 일치 여부"를
    사실에 같이 적어 LLM이 동명이인을 단정하지 않게 한다.
@@ -34,6 +35,9 @@
 7. **라벨 금지.** `agent/`는 `eval.*`·`detect/labels.py`를 import하지 않는다(테스트 아님, 규칙 파일로 고정).
 
 ## 이유
+- `match_patterns`를 넣은 이유: 모델 점수(`alert`)는 "얼마나"만 말하고 "어떤 모양이라서"는 못 말한다. 규칙 적중은 코드가
+  정한 조건(ADR 0016)이라 조사관이 바로 검증할 수 있는 사실이고, 초안이 패턴을 인용할 수 있게 된다. 읽는 곳은 `aml.alerts`의
+  `model="rules"` 행뿐이라 라벨에 닿지 않는다. 규칙 Cypher를 조사 때마다 다시 돌리지 않는다(CYCLE 17분, `docs/runs/2026-12-22-rules-mac.md`).
 - id 문법을 하나로 두면 인용 검사·화면 표시·MCP 응답이 모두 같은 코드를 쓴다. 5.4의 초안 형식(`path:1`, `match:7`)은 종류별
   자유 형식이라 검사기가 복잡해져 버렸다.
 - 도구가 "사실"만 돌려주고 판단 문장을 넣지 않아야 LLM 초안의 모든 주장이 사실에 기대게 된다. 그래서 `get_alert`도 "의심"이 아니라

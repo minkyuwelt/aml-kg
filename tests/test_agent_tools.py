@@ -24,6 +24,16 @@ def test_alert_facts_have_alert_features_and_contributions():
     assert "보낸 12건 48,000달러" in facts[1].text and "비율 0.90" in facts[1].text
 
 
+def test_pattern_facts_one_per_rule_or_none_and_factual():
+    ids = ["rule:FAN_OUT:1:A:2022-09-10", "rule:CYCLE:1:A:2022-09-10", "tx:10", "tx:11"]
+    facts = tools.pattern_facts("1:A", date(2022, 9, 10), ids)
+    assert [f.id for f in facts] == ["rule:CYCLE:1:A:2022-09-10", "rule:FAN_OUT:1:A:2022-09-10"]
+    assert "8개 이상 계좌로 송금" in facts[1].text and "거래 2건" in facts[1].text
+    assert all(judgemental(f.text + ".") == [] for f in facts)
+    none = tools.pattern_facts("1:A", date(2022, 9, 10), [])
+    assert none[0].id == "acct:1:A" and "걸린 것 없음" in none[0].text
+
+
 def test_neighbor_facts_dedupe_accounts_and_never_empty():
     rows = [
         {"tx_id": "10", "ts": datetime(2022, 9, 10, 14, 2), "from_id": "1:A", "to_id": "1:B",

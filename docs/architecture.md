@@ -88,7 +88,7 @@ flowchart LR
 | 6 | 제재 매칭 | Splink → 경계 구간만 LLM | 고객 이름·속성, OpenSanctions | `(:Customer)-[:MAY_MATCH]->(:SanctionedEntity)` 확률·이유 |
 | 7 | 점수 | `account_day_features` + Neo4j 그래프 속성(GDS 2열, GARG 17열 `aml-detect garg` ADR 0012, GNN 33열 `aml-detect gnn` ADR 0013) → XGBoost, MLflow 기록 | 3·5·6의 특징 + 라벨(학습 시) | 경보 점수 |
 | 8 | 구간 분류 | Python 상수 경계 | 점수 | 🟢/🟡/🔴 + 근거 ID 목록 |
-| 9 | 조사 | LangGraph + llama-server (`aml-agent draft`, ADR 0015) | 경보(계좌, 날짜) | 도구 3개 → 초안 → 인용 검사(최대 3회) → `str_drafts` draft → 승인·반려 interrupt |
+| 9 | 조사 | LangGraph + llama-server (`aml-agent draft`, ADR 0015) | 경보(계좌, 날짜) | 도구 4개 → 초안 → 인용 검사(최대 3회) → `str_drafts` draft → 승인·반려 interrupt |
 | 10 | 화면 | Next.js + AG-UI | 8·9의 결과 | 경보 큐, 그래프, 승인 버튼 (MCP 공개는 ADR 0017로 제외) |
 
 ## 5. 계약 (서로 다른 부품이 주고받는 형식)
@@ -166,8 +166,8 @@ flowchart LR
  ],
  "evidence_ids": ["alert:1:A:2022-09-10", "feat:1:A:2022-09-10", "tx:10482", "acct:1:B", "sanction:Q1"]}
 ```
-도구 5개(`get_alert`, `get_neighbors`, `check_sanctions`, `run_cypher_readonly`, `save_str_draft`, ADR 0014)가 이 사실을 만든다.
-id는 `종류:키` 한 문법(`alert`, `feat`, `tx`, `acct`, `sanction`, `cypher`, `str`). STR 초안의 모든 문장은 이 `id` 중 하나 이상을
+도구 6개(`get_alert`, `match_patterns`, `get_neighbors`, `check_sanctions`, `run_cypher_readonly`, `save_str_draft`, ADR 0014)가 이 사실을
+만든다. id는 `종류:키` 한 문법(`alert`, `feat`, `rule`, `tx`, `acct`, `sanction`, `cypher`, `str`). STR 초안의 모든 문장은 이 `id` 중 하나 이상을
 `[id]`로 인용해야 하고, `agent/facts.py`의 검사가 통과한 초안만 `aml.str_drafts`에 `status=draft`로 저장된다.
 
 ## 6. 실행 위치
