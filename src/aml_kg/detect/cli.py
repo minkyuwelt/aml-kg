@@ -319,7 +319,7 @@ def _gnn_finish(g, out, n: int, epochs: int, t0: float) -> None:
 
 
 SAMPLE_ACCOUNTS = 10_000
-EDGES_SINCE = "MATCH ()-[s:SENT]->() WHERE s.ts >= datetime($start) RETURN count(s) AS n"
+EDGES_SINCE = "MATCH ()-[s:SENT]->() WHERE s.ts >= localdatetime($start) RETURN count(s) AS n"
 
 
 @app.command("rules")

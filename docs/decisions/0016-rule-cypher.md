@@ -18,12 +18,13 @@
 | GATHER_SCATTER | 같은 날 모아 받은 뒤 곧 흩어 보냄 | 들어온·나간 상대 각 4개 이상, 마지막 수신 후 48시간 |
 
 2. "같은 날"은 UTC 달력일이다. 24시간 이동 창이 더 정확하지만 Cypher가 길어지고 (계좌, 날짜) 경보 키와 맞지 않는다.
-3. 결과는 `aml.alerts`에 `model="rules"`로 쓴다. score = 걸린 규칙 수 + 거래 수/1000(동점 처리용). 그러면 기존
+3. SENT.ts는 시간대 없는 `LocalDateTime`이다(Iceberg timestamp가 그대로 들어간다). 비교 상수도 `localdatetime($start)`로 맞춘다. `datetime()`과 비교하면 null이 되어 0건이 나온다(맥 1차 실측에서 확인).
+4. 결과는 `aml.alerts`에 `model="rules"`로 쓴다. score = 걸린 규칙 수 + 거래 수/1000(동점 처리용). 그러면 기존
    `make eval-hit A=--model=rules`가 패턴별 적중 표를 그대로 만든다. evidence_ids는 `rule:규칙:계좌:날짜` + `tx:…`.
-4. BIPARTITE·STACK·SCATTER-GATHER·RANDOM은 **일부러 규칙으로 적지 않는다**. 집단의 경계를 규칙으로 못 긋거나(BIPARTITE·
+5. BIPARTITE·STACK·SCATTER-GATHER·RANDOM은 **일부러 규칙으로 적지 않는다**. 집단의 경계를 규칙으로 못 긋거나(BIPARTITE·
    STACK), 중심 계좌가 둘이거나(SCATTER-GATHER), 모양이 없다(RANDOM). 이 넷이 "규칙이 못 잡고 모델은 잡는다"의 칸이 된다.
-5. 매개변수를 바꾸려면 새 ADR. 정답을 보고 고르면 평가가 오염된다.
-6. 에이전트 도구 6번(`match_patterns`: 계좌가 걸린 규칙을 사실로)은 다음 PR. 이 ADR은 탐지 쪽만 다룬다.
+6. 매개변수를 바꾸려면 새 ADR. 정답을 보고 고르면 평가가 오염된다.
+7. 에이전트 도구 6번(`match_patterns`: 계좌가 걸린 규칙을 사실로)은 다음 PR. 이 ADR은 탐지 쪽만 다룬다.
 
 ## 이유
 - 패턴별 표라서 규칙 열이 들어가면 "순환은 규칙이 충분, BIPARTITE는 모델 필요"가 패턴 단위로 갈린다. 모델 채택 근거가 된다.
