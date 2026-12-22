@@ -138,7 +138,7 @@ requires-dist = [
     { name = "kafka-python-ng", specifier = ">=2.2" },
     { name = "langchain-openai", marker = "extra == 'agent'", specifier = ">=0.3" },
     { name = "langgraph", marker = "extra == 'agent'", specifier = ">=1.0" },
-    { name = "mcp", marker = "extra == 'agent'", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'agent'", specifier = ">=2" },
     { name = "mlflow", marker = "extra == 'ml'", specifier = ">=3.0" },
     { name = "neo4j", marker = "extra == 'graph'", specifier = ">=5.26" },
     { name = "networkx", marker = "extra == 'ml'", specifier = ">=3.3" },

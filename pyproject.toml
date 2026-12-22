@@ -21,7 +21,7 @@ graph = ["neo4j>=5.26", "rdflib>=7", "pyshacl>=0.30"]
 ml = ["scikit-learn>=1.5", "xgboost>=2.1", "mlflow>=3.0", "garg-aml-smurfing>=0.1", "networkx>=3.3"]
 gnn = ["torch>=2.5", "torch-geometric>=2.6"]
 match = ["splink>=4.0", "rapidfuzz>=3.10"]
-agent = ["langgraph>=1.0", "langchain-openai>=0.3", "mcp>=1.2", "openai>=1.50"]
+agent = ["langgraph>=1.0", "langchain-openai>=0.3", "mcp>=2", "openai>=1.50"]
 dev = ["pytest>=8", "ruff>=0.7"]
 
 [build-system]
@@ -52,3 +52,5 @@ aml-sanctions = "aml_kg.sanctions.cli:app"
 aml-graph = "aml_kg.graph.cli:app"
 aml-features = "aml_kg.features.cli:app"
 aml-detect = "aml_kg.detect.cli:app"
+aml-agent = "aml_kg.agent.cli:app"
+aml-mcp = "aml_kg.mcp.server:main"

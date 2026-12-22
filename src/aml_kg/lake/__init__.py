@@ -34,6 +34,10 @@ def overwrite(cat: Catalog, namespace: str, name: str, data: pa.Table, where: st
     return table.metadata_location
 
 
-def read(namespace: str, name: str, columns: tuple[str, ...] | None = None) -> pa.Table:
+def read(
+    namespace: str, name: str, columns: tuple[str, ...] | None = None, where: str = ""
+) -> pa.Table:
+    """where는 pyiceberg 필터 문자열(예: "account = '1:A' AND day = '2022-09-10'"). 비면 전체."""
     table = catalog().load_table((namespace, name))
-    return table.scan(selected_fields=columns or ("*",)).to_arrow()
+    scan = table.scan(row_filter=where or AlwaysTrue(), selected_fields=columns or ("*",))
+    return scan.to_arrow()
