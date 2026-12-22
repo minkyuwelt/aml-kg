@@ -20,6 +20,7 @@ BOUNDS: dict[str, tuple[float, float]] = {
     "xgb_graph": (0.1934, 0.9532),
     "xgb_tabular": (0.0939, 0.9598),  # 확인 기간 놓침 2건 → `tiers`가 green을 yellow로 바꿔 쓴다
     "xgb_garg": (0.1187, 0.9556),  # 🟢 52.9%, 사건 335가 GREEN을 끌어내림(ADR 0012). 기본 모델 아님
+    "xgb_gnn": (0.0319, 0.9584),  # 🟢 49.0%, 335가 바닥(0.035), 적중 94(ADR 0013). 기본 아님
 }
 MARGIN = 0.10  # GREEN = 보정 기간 사건별 최고 점수의 최솟값 × (1 - MARGIN)
 REVIEW_ONE_IN = 20  # green 20건에 1건(5%) 재검토
