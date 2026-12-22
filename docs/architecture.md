@@ -90,7 +90,7 @@ flowchart LR
 | 6 | 제재 매칭 | Splink → 경계 구간만 LLM | 고객 이름·속성, OpenSanctions | `(:Customer)-[:MAY_MATCH]->(:SanctionedEntity)` 확률·이유 |
 | 7 | 점수 | `account_day_features` + Neo4j 그래프 속성(GDS 2열, GARG 17열 `aml-detect garg` ADR 0012, GNN 33열 `aml-detect gnn` ADR 0013) → XGBoost, MLflow 기록 | 3·5·6의 특징 + 라벨(학습 시) | 경보 점수 |
 | 8 | 구간 분류 | Python 상수 경계 | 점수 | 🟢/🟡/🔴 + 근거 ID 목록 |
-| 9 | 조사 | LangGraph + llama-server | 조사관 클릭 | 근거 꾸러미, STR 초안(문장마다 `[id]`), 승인 대기 |
+| 9 | 조사 | LangGraph + llama-server (`aml-agent draft`, ADR 0015) | 경보(계좌, 날짜) | 도구 3개 → 초안 → 인용 검사(최대 3회) → `str_drafts` draft → 승인·반려 interrupt |
 | 10 | 화면·공개 | Next.js + AG-UI, MCP | 8·9의 결과 | 경보 큐, 그래프, 승인 버튼; 외부 AI용 도구 |
 
 ## 5. 계약 (서로 다른 부품이 주고받는 형식)
@@ -144,7 +144,7 @@ flowchart LR
 | `tx_labels` | `tx_id` | `is_laundering`, 속한 `pattern_id` |
 | `patterns` | `pattern_id` | 패턴 종류(8종), 거래 수, 시작·끝 시각 |
 | `sanction_pairs` | `pair_id` | OpenSanctions Pairs 755,540쌍: 양쪽 엔티티(id·schema·이름 목록·생년·국적)와 `judgement`. 매칭 1차 정답지 |
-| `str_drafts` | `draft_id` | STR 초안: `account, alert_date, body, cited_ids, status(draft/approved/rejected), created_at`. 인용 검사 통과분만. 제출 없음(ADR 0014) |
+| `str_drafts` | `draft_id` | STR 초안: `account, alert_date, body, cited_ids, status(draft/approved/rejected), created_at, decided_at`. 인용 검사 통과분만. 제출 없음(ADR 0014) |
 | `planted_matches` | `customer_id` | 심은 변형 정답: 어느 고객 이름이 어느 제재 엔티티의 어떤 변형(typo/swap/squash)인지. `make plant` |
 
 ### 5.3 그래프 스키마 (Neo4j)
@@ -195,7 +195,7 @@ src/aml_kg/
   graph/     4·5 온톨로지(ttl), SHACL, 적재기, GDS 호출
   match/     6  Splink 설정, LLM 판정
   detect/    7·8 특징 결합, 모델, 구간 경계
-  agent/     9  조사 도구 5개(tools.py), 근거 꾸러미·인용 검사(facts.py), CLI. LangGraph 순서도는 다음 PR
+  agent/     9  조사 도구(tools.py), 근거 꾸러미·인용 검사(facts.py), LangGraph 순서도(graph.py), LLM(llm.py), CLI
   mcp/       10 MCP 서버(MCPServer, stdio): 도구 5개 공개
   eval/      평가 세트 분할, 지표
 infra/       Docker 프로필, Flink SQL
