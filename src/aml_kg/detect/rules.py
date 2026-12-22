@@ -42,17 +42,21 @@ WHERE size(tos) >= $k
 RETURN a.id AS account, day, ins + outs AS txs"""
 # 가변 길이 경로는 Neo4j 5 정량 경로 패턴(QPP). 단계마다 "첫 거래 이후 $days일 안"으로 잘라
 # 펼치는 도중에 가지치기한다(전부 펼친 뒤 거르면 허브 계좌에서 폭발, docs/runs 2026-12-22).
+# 시작점 고정: 순환 안에서 id가 가장 작은 계좌(a)에서만 출발한다(y.id >= a.id). 같은 순환을
+# 노드 수만큼 중복 탐색하지 않는다. 결과는 Neo4j 안에서 (계좌, 날짜)로 합쳐 행 수를 줄인다.
 _HOPS = f"{{{CYCLE_HOPS[0] - 1},{CYCLE_HOPS[1] - 1}}}"  # 첫 간선 제외 → {2,5}
 CYCLE = f"""MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
 MATCH (a)-[first:SENT]->(b:Account) WHERE first.ts >= localdatetime($start)
-  AND NOT a.id IN $hubs AND NOT b.id IN $hubs
+  AND NOT a.id IN $hubs AND NOT b.id IN $hubs AND b.id > a.id
 WITH a, b, first, first.ts AS t0, first.ts + duration({{days: $days}}) AS deadline
 MATCH p = (b) ((x)-[r:SENT]->(y)
-  WHERE r.ts > t0 AND r.ts <= deadline AND NOT y.id IN $hubs){_HOPS} (a)
+  WHERE r.ts > t0 AND r.ts <= deadline AND NOT y.id IN $hubs AND y.id >= a.id){_HOPS} (a)
 WITH first, [first] + relationships(p) AS rs
 WHERE all(i IN range(0, size(rs) - 2) WHERE rs[i].ts < rs[i + 1].ts)
 UNWIND rs AS r
-RETURN startNode(r).id AS account, date(r.ts) AS day, [x IN rs | x.tx_id] AS txs"""
+WITH startNode(r).id AS account, date(r.ts) AS day, rs
+UNWIND rs AS x
+RETURN account, day, collect(DISTINCT x.tx_id) AS txs"""
 HUBS = """MATCH (a:Account)-[s:SENT]->() WHERE s.ts >= localdatetime($start)
 WITH a, count(s) AS d WHERE d > $cap RETURN collect(a.id) AS ids"""
 RULES = {"CYCLE": CYCLE, "FAN_OUT": FAN_OUT, "FAN_IN": FAN_IN, "GATHER_SCATTER": GATHER_SCATTER}
