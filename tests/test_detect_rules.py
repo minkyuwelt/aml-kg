@@ -23,7 +23,8 @@ def test_queries_are_read_only_and_parameterized():
         assert "datetime($start)" not in q.replace("localdatetime", "")
         assert not re.search(r"\b(CREATE|MERGE|SET|DELETE|REMOVE|DROP)\b", q)
     assert "{2,5} (a)" in rules.CYCLE  # 첫 간선 + 2~5 = 3~6단계
-    assert "WHERE r.ts > t0 AND r.ts <= deadline)" in rules.CYCLE  # 단계마다 가지치기
+    assert "r.ts <= deadline AND NOT y.id IN $hubs)" in rules.CYCLE  # 단계마다 가지치기·허브 제외
+    assert rules.HUBS.startswith("MATCH") and "$cap" in rules.HUBS
 
 
 def test_aggregate_merges_rules_and_dedupes_tx():
@@ -52,3 +53,4 @@ def test_alerts_refuses_empty():
 
 def test_params_limit_zero_means_no_limit():
     assert rules.params(0)["limit"] == rules.NO_LIMIT and rules.params(10)["limit"] == 10
+    assert rules.params(0, ["1:A"])["hubs"] == ["1:A"] and rules.params()["hubs"] == []
