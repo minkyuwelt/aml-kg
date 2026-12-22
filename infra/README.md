@@ -93,7 +93,7 @@
 28. `make agent-check A=<계좌> D=<날짜>` → 경보 하나에 조사 도구 3개(경보·이웃·제재)를 불러 근거 꾸러미 표. 계좌·날짜는 `make eval-misses` 출력이나 `aml.alerts`에서 하나 고른다(ADR 0014). (MCP 서버는 ADR 0017로 제거).
 29. `make llm-serve`(다른 터미널) → `make agent-draft A=<계좌> D=<날짜>` → 순서도 전체. 초안이 보이고 승인 여부를 물으면 y/n. `str:D-… status=approved|rejected`가 나오면 통과(ADR 0015).
 30. `make agent-metrics A=<계좌> D=<날짜>` → 검사 없이 초안 1회를 쓰고 STR 3중 지표 표(인용 유효율·증거 지지율, ADR 0009). 지지 안 된 문장은 "근거에 없는 숫자 …"로 위에 찍힌다. 반사실 충실도까지는 `C=-c`(근거 수만큼 재생성, 몇 분). 논문 값 0.98/0.88/0.76과 비교.
-31. `make rules-check` → 평가 기간 간선 수, `OK`. `make rules-sample` → 계좌 1만 개로 규칙 4개(CYCLE·FAN_OUT·FAN_IN·GATHER_SCATTER)의 건수·초. CYCLE이 몇 분을 넘기면 알려 준다. 그다음 `make rules` → `aml.alerts` model=rules, 이어서 `make eval-hit A=--model=rules`로 패턴별 표(ADR 0016). stream + graph.
+31. `make rules-check` → 평가 기간 간선 수, `OK`. `make rules-sample` → 계좌 1만 개로 규칙 4개(CYCLE·FAN_OUT·FAN_IN·GATHER_SCATTER)의 건수·초. CYCLE이 몇 분을 넘기면 알려 준다. 그다음 `make rules`(CYCLE은 계좌 1만 개 구간 43개, 진행바; 끊기면 `make rules R=--resume`) → `aml.alerts` model=rules, 이어서 `make eval-hit A=--model=rules`로 패턴별 표(ADR 0016). stream + graph.
 
 ### 알아둘 것
 

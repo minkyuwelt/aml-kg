@@ -56,3 +56,17 @@ def test_alerts_refuses_empty():
 def test_params_limit_zero_means_no_limit():
     assert rules.params(0)["limit"] == rules.NO_LIMIT and rules.params(10)["limit"] == 10
     assert rules.params(0, ["1:A"])["hubs"] == ["1:A"] and rules.params()["hubs"] == []
+    assert rules.params(10, [], 20)["offset"] == 20 and "SKIP $offset" in rules.CYCLE
+
+
+def test_offsets_cover_all_accounts():
+    assert rules.offsets(25_000) == [0, 10_000, 20_000] and rules.offsets(0) == []
+
+
+def test_checkpoint_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setattr(rules, "CHECKPOINT", tmp_path / "cycle.jsonl")
+    assert rules.load_checkpoint() == (set(), [])
+    rules.save_chunk(0, [HITS[1]])
+    rules.save_chunk(10_000, [])
+    done, hits = rules.load_checkpoint()
+    assert done == {0, 10_000} and hits == [HITS[1]]
