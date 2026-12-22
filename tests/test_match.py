@@ -1,0 +1,119 @@
+"""매칭 모양 함수·비교군·채점(ADR 0019). 장난감 데이터, 외부 서비스 없음. splink는 match extra."""
+
+import random
+import string
+
+import pytest
+
+from aml_kg.match import FUZZ_MIN, MATCH_PROB, evaluate, fuzzy, prep
+from aml_kg.sanctions import plant
+
+PLANTED = [
+    ("typo", "Viktor Petrov", "Viktor Petrob"),
+    ("swap", "Viktor Petrov", "Petrov Viktor"),
+    ("squash", "Al-Rashid Trading Co.", "AlRashid Trading Co"),
+]
+
+
+def test_record_normalizes_both_sides_alike():
+    r = prep.record("c1", "c1", "  al-Rashid  trading, co. ", "1962-11-11", "ru")
+    assert r["name_norm"] == "ALRASHIDTRADINGCO" and r["name_sorted"] == "ALCORASHIDTRADING"
+    assert (r["first3"], r["last3"], r["birth_year"], r["nationality"]) == (
+        "AL",
+        "CO",
+        "1962",
+        "RU",
+    )
+    assert prep.record("c2", "c2", "X", None, None)["birth_year"] is None
+    for variant, source, planted in PLANTED:
+        a, b = prep.record("a", "a", source, None, None), prep.record("b", "b", planted, None, None)
+        if variant == "swap":
+            assert a["name_sorted"] == b["name_sorted"]
+        if variant == "squash":
+            assert a["name_norm"] == b["name_norm"]
+
+
+def test_fuzzy_score_catches_three_variants_and_index_agrees():
+    for _, source, planted in PLANTED:
+        assert fuzzy.score(source, planted) >= FUZZ_MIN
+    assert fuzzy.score("Viktor Petrov", "Maria Gonzalez") < 50
+    index = fuzzy.Index(["Maria Gonzalez", "Viktor Petrov", "Al-Rashid Trading Co."])
+    assert index.best("Petrov Viktor") == ("Viktor Petrov", 100.0)
+    assert fuzzy.Index([]).best("x") == ("", 0.0)
+
+
+def test_prf_and_planted_recall_and_outside_rate():
+    pairs = [
+        evaluate.PairRow(1, True, ["A"], ["A"], (None, None), (None, None)),
+        evaluate.PairRow(2, False, ["A"], ["B"], (None, None), (None, None)),
+        evaluate.PairRow(3, True, ["C"], ["D"], (None, None), (None, None)),
+    ]
+    r = evaluate.prf(pairs, {1: 0.9, 2: 0.9}, 0.5)  # 3번은 점수 없음 → 0 → 놓침
+    assert (r["tp"], r["fp"], r["fn"]) == (1, 1, 1) and r["precision"] == 0.5 == r["recall"]
+    planted = [
+        {"customer_id": "c1", "sanction_id": "s1", "variant": "typo"},
+        {"customer_id": "c2", "sanction_id": "s2", "variant": "swap"},
+    ]
+    got = evaluate.planted_recall(planted, {("c1", "s1"): 0.7}, MATCH_PROB)
+    assert got == {"typo": (1, 1), "swap": (0, 1), "전체": (1, 2)}
+    assert evaluate.outside_rate({"c1", "c9"}, ["c1", "c2", "c9"], {"c1"}) == (1, 2)
+
+
+def test_sample_pairs_filters_schema_and_latin_and_caps_names():
+    import pyarrow as pa
+
+    def row(i, ls, rs, lc, rc, j="positive"):
+        return {"pair_id": i, "judgement": j, "left_schema": ls, "right_schema": rs,
+                "left_caption": lc, "right_caption": rc, "left_names": [lc, *"abcdefghi"],
+                "right_names": [rc], "left_birth_date": None, "left_nationality": "ru",
+                "right_birth_date": "1962", "right_nationality": None}  # fmt: skip
+
+    table = pa.Table.from_pylist([
+        row(1, "Person", "Person", "John Doe", "Jon Doe"),
+        row(2, "Vessel", "Person", "Ship", "John"),  # schema 밖
+        row(3, "Person", "Person", "Иван", "Ivan"),  # 비라틴
+    ])  # fmt: skip
+    pairs = evaluate.sample_pairs(table, n=10)
+    assert [p.pair_id for p in pairs] == [1] and len(pairs[0].left) == evaluate.NAMES_CAP
+    left, right = evaluate.pair_records(pairs)
+    assert len(left) == 5 and right[0]["pair_id"] == 1 and right[0]["birth_year"] == "1962"
+
+
+def test_splink_toy_end_to_end_scores_exact_names_highest(tmp_path):
+    pytest.importorskip("splink")
+    from aml_kg.match import model
+
+    rng = random.Random(0)
+
+    def name():
+        return " ".join("".join(rng.choices(string.ascii_uppercase, k=6)) for _ in range(2))
+
+    sanction_names = [name() for _ in range(400)]
+    customers = [prep.record(f"c{i}", f"c{i}", name(), "1970-01-01", "KR") for i in range(300)]
+    for i in range(30):  # 심은 30: make plant와 같은 변형 함수로 10개씩
+        variant = plant.VARIANTS[i % 3]
+        new = plant.MUTATE[variant](sanction_names[i], rng)
+        customers[i] = prep.record(f"c{i}", f"c{i}", new, "1970-01-01", "KR")
+    sanctions = [
+        prep.record(f"s{i}|1", f"s{i}", n, "1962", "ru") for i, n in enumerate(sanction_names)
+    ]
+    m = model.train(customers, sanctions)
+    df = model.predict(m, min_probability=0.0)
+    rows = {(r["unique_id_l"], r["entity_id_r"]): r for r in df.to_dict("records")}
+    for i in range(30):
+        r = rows.get((f"c{i}", f"s{i}"))
+        if plant.VARIANTS[i % 3] == "typo":  # 글자 하나 바뀐 이름은 유사도 수준으로 잡힌다
+            assert r is None or "이름 유사도" in model.explain(r)
+        else:  # squash·swap은 정규화로 완전 일치가 되어 경계 하한 위
+            assert r["match_probability"] > 0.3 and model.explain(r).startswith(
+                ("이름 완전 일치 +", "단어 순서만 다름 +")
+            )
+    assert sum((f"c{i}", f"s{i}") in rows for i in range(30)) >= 27
+    table = model.to_table(df)
+    assert set(table.column_names) == set(model.NAME_MATCHES.names)
+    path = model.save(m, tmp_path / "model.json")
+    pairs = [evaluate.PairRow(i, True, [sanction_names[i]], [customers[i]["name"]],
+                              ("1962", "ru"), ("1962", "ru")) for i in range(30)]  # fmt: skip
+    left, right = evaluate.pair_records(pairs)
+    scored = model.score_pairs(model.load(left[:2], right[:2], path), left, right)
+    assert len(scored) == 30 and all(v > 0 for v in scored.values())

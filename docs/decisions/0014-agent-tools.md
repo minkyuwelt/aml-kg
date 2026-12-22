@@ -18,14 +18,14 @@
 | `get_alert` | 계좌, 날짜, (모델) | `alert:계좌:날짜` 점수·구간, `feat:계좌:날짜` 그날 특징 10열 한 줄, `feat:…#열` 기여 열 |
 | `match_patterns` | 계좌, 날짜 | `rule:규칙:계좌:날짜` 규칙 Cypher 4개(ADR 0016) 중 그날 걸린 것, 조건 문장·관련 거래 수. 없으면 `acct:계좌` "걸린 것 없음" |
 | `get_neighbors` | 계좌, hops 1~2, limit | `tx:거래ID`(시각, 보낸→받은, 금액, 통화) · `acct:계좌`(은행, 주체, pagerank). 금액 큰 순 |
-| `check_sanctions` | 계좌 | `sanction:엔티티ID`(명단 이름·종류, 생년·국적 일치 여부) 또는 `acct:계좌` "완전 일치 없음" |
+| `check_sanctions` | 계좌 | `sanction:엔티티ID`(완전 일치: 명단 이름·종류, 생년·국적 일치 여부 / 확률 매치: 확률·항목별 가중치, ADR 0019) 또는 `acct:계좌` "완전 일치 없음, 확률 매치 없음" |
 | `run_cypher_readonly` | Cypher, limit≤200 | `cypher:쿼리해시:행번호` 행 JSON. `MATCH` 시작·쓰기 단어 금지 |
 | `save_str_draft` | 계좌, 날짜, 본문, 인용 id | `str:초안ID`. 문장마다 `[id]` 없거나 모르는 id면 저장 안 하고 예외 |
 
 2. **근거 id는 `종류:키` 한 가지 문법.** `alert`, `feat`, `rule`, `tx`, `acct`, `sanction`, `cypher`, `str`. 인용 검사는 `[종류:키]` 정규식 하나로
    한다(`agent/facts.py`). 문장 나누기는 `.!?。` 뒤 공백 또는 줄바꿈.
-3. **제재 대조는 정규화(공백 정리·대소문자) 뒤 완전 일치만.** 확률 매칭(Splink)은 4주차 후보. 완전 일치도 "생년·국적 일치 여부"를
-   사실에 같이 적어 LLM이 동명이인을 단정하지 않게 한다.
+3. **제재 대조는 정규화(공백 정리·대소문자) 뒤 완전 일치 먼저.** 완전 일치도 "생년·국적 일치 여부"를 사실에 같이 적어 LLM이
+   동명이인을 단정하지 않게 한다. → 완전 일치가 없으면 `aml.name_matches`의 확률 ≥ 0.5 행을 설명과 함께 넣는다(ADR 0019로 확장).
 4. **`run_cypher_readonly`는 기본 조사 경로 밖.** 조사관 추가 질문·외부 MCP 클라이언트용. 가드는 "`MATCH`로 시작 + 쓰기 단어
    (CREATE/MERGE/SET/DELETE/REMOVE/DROP/CALL/LOAD/FOREACH/DETACH/ALTER/GRANT) 없음 + LIMIT 강제" 세 겹이다. Neo4j 읽기 전용
    사용자는 4주차에 추가한다(지금은 가드가 유일한 벽이라는 점을 기록).
@@ -50,8 +50,7 @@
   지금은 MCP만 둔다.
 - **mcp 1.x `FastMCP`**: uv.lock이 2.3.0을 잡고 있고 2.x에서 이름이 `MCPServer`로 바뀌었다. 1.x 고정(`mcp<2`)은 문서·예제가
   2.x로 넘어가는 중이라 득이 없다.
-- **제재 대조에 Splink 바로 적용**: 완전 일치가 0건인 경보가 대부분이면 생략 가능. 심은 변형(`planted_matches`)을 잡으려면 필요하며
-  4주차에 판단한다.
+- **제재 대조에 Splink 바로 적용**: 당시엔 4주차 후보로 미뤘다. 3주차에 ADR 0019로 적용했다(완전 일치로는 심은 300명이 0명).
 
 ## 결과·확인 방법
 - `make verify` 통과(테스트 91개). 맥: `make agent-check A=<계좌> D=<날짜>` → 사실 표(`alert`, `features`, `transaction`, `account`,

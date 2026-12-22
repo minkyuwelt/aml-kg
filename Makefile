@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules agent-check agent-cypher agent-draft agent-metrics
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules match-check match-sample match match-eval agent-check agent-cypher agent-draft agent-metrics
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -41,7 +41,7 @@ lint: ## ruff 검사·포맷 확인
 	uv run ruff format --check src scripts tests
 
 test: ## 단위 테스트 (외부 서비스 필요한 것은 제외)
-	uv run --extra agent --extra graph pytest -q -m "not integration"
+	uv run --extra agent --extra graph --extra match pytest -q -m "not integration"
 
 verify: lint test ## 커밋 전 전체 검증 (lint + test + compose 문법)
 	@if [ -f infra/docker-compose.yml ]; then $(COMPOSE) $(ALL) config -q && echo "compose OK"; fi
@@ -190,6 +190,20 @@ rules-sample: ## 규칙 Cypher 표본: 계좌 1만 개로 규칙별 시간·적�
 
 rules: ## 규칙 Cypher 4개 본 실행 → aml.alerts model=rules (ADR 0016). 끊기면 make rules R=--resume
 	uv run --extra ml --extra graph aml-detect rules $(R)
+
+MATCH_RUN = uv run --extra match aml-match
+
+match-check: ## 제재 매칭 사전 점검: 고객·제재 이름 수, 정규화 예 (쓰지 않음). stream 프로필
+	$(MATCH_RUN) run --check
+
+match-sample: ## 제재 매칭 표본: 고객 1만 명으로 Splink 학습·예측, 전체 예상 시간 (쓰지 않음)
+	$(MATCH_RUN) run --sample
+
+match: ## 제재 매칭 본 실행 → aml.name_matches + data/match/model.json (ADR 0019)
+	$(MATCH_RUN) run
+
+match-eval: ## rapidfuzz vs Splink 비교표: 심은 300명 재현율, 정답지 밖 매치율, Pairs 표본 정밀도·재현율
+	$(MATCH_RUN) eval
 
 tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~11, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular
 	uv run --extra ml --extra graph aml-detect tiers --fit --model $(or $(M),xgb_gnn)

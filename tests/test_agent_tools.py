@@ -63,8 +63,13 @@ def test_sanction_facts_match_and_no_match():
     ent = [{"entity_id": "Q1", "schema": "Person", "birth_date": "1962", "nationality": "us"}]
     f = tools.sanction_facts("1:A", owner, hit, ent)[0]
     assert f.id == "sanction:Q1" and "생년 일치" in f.text and "국적 불일치" in f.text
-    none = tools.sanction_facts("1:A", owner, [], [])[0]
-    assert none.id == "acct:1:A" and "완전 일치 없음" in none.text
+    none = tools.probable_facts("1:A", owner, [])[0]
+    assert none.id == "acct:1:A" and "완전 일치 없음, 확률 매치 없음" in none.text
+    match = {"sanction_id": "Q2", "sanction_name": "Jane Doe", "customer_name": "Jan Doe"}
+    match |= {"probability": 0.93, "explanation": "이름 유사도 0.95 이상 +12.1, 생년 다름 -1"}
+    prob = tools.probable_facts("1:A", owner, [match])[0]
+    assert prob.id == "sanction:Q2" and "확률 0.93: 이름 유사도" in prob.text
+    assert judgemental(prob.text + ".") == []
     assert tools.name_variants(" jane   doe ") == ["JANE DOE", "Jane Doe", "jane doe"]
 
 
