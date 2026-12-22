@@ -23,8 +23,10 @@ def test_queries_are_read_only_and_parameterized():
         assert "datetime($start)" not in q.replace("localdatetime", "")
         assert not re.search(r"\b(CREATE|MERGE|SET|DELETE|REMOVE|DROP)\b", q)
     assert "{2,5} (a)" in rules.CYCLE  # 첫 간선 + 2~5 = 3~6단계
-    assert "r.ts <= deadline AND NOT y.id IN $hubs)" in rules.CYCLE  # 단계마다 가지치기·허브 제외
+    assert "r.ts <= deadline AND NOT y.id IN $hubs" in rules.CYCLE  # 단계마다 가지치기·허브 제외
     assert rules.HUBS.startswith("MATCH") and "$cap" in rules.HUBS
+    assert "b.id > a.id" in rules.CYCLE and "y.id >= a.id" in rules.CYCLE  # 시작점 고정
+    assert "collect(DISTINCT x.tx_id)" in rules.CYCLE  # (계좌, 날짜)로 합쳐 내보냄
 
 
 def test_aggregate_merges_rules_and_dedupes_tx():
