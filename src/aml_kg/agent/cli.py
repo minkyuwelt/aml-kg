@@ -3,6 +3,7 @@
 check   경보 하나에 도구 3개(경보 → 이웃 → 제재)를 차례로 불러 근거 꾸러미를 표로.
 draft   순서도 전체: 꾸러미 → LLM 초안 → 인용 검사 → 저장 → 사람 승인·반려 (llama-server 필요).
 cypher  읽기 전용 Cypher 한 줄.
+metrics 3중 지표(ADR 0009): 꾸러미 → 초안 1회(검사 없이) → 인용 유효율·증거 지지율, -c면 반사실도.
 """
 
 import time
@@ -14,7 +15,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from aml_kg.agent import graph, llm, tools
+from aml_kg.agent import graph, llm, metrics, tools
 from aml_kg.agent.facts import Fact, Pack
 from aml_kg.eval.split import DEFAULT_MODEL
 from aml_kg.graph import store
@@ -104,3 +105,43 @@ def cypher_cmd(
     pack = Pack(tools.run_cypher_readonly(driver, query))
     driver.close()
     _show(pack, "cypher")
+
+
+Counter = Annotated[bool, typer.Option("-c", help="반사실도(근거 수만큼 재생성, 몇 분)")]
+
+
+@app.command("metrics")
+def metrics_cmd(account: Account, date_: Day, counterfactual: Counter = False) -> None:
+    """3중 지표. 초안은 검사·저장 없이 1회만 써서 모델 그대로를 잰다(저장본은 검사를 통과한 것)."""
+    t0 = time.time()
+    driver = store.connect()
+    facts = _gather(driver)(account, date.fromisoformat(date_))
+    driver.close()
+    draft = llm.local_drafter()
+    body = draft(llm.prompt(facts))
+    console.print(body + "\n", markup=False)
+    checks = metrics.evidence_support(body, facts)
+    for c in checks:
+        if c.missing:
+            console.print(
+                f"근거에 없는 숫자 {', '.join(c.missing)}: {c.sentence[:50]}", markup=False
+            )
+    rows = {"인용 유효율": metrics.citation_validity(body, facts)}
+    rows["증거 지지율"] = metrics.support_ratio(checks)
+    if counterfactual:
+        rows["반사실 충실도"] = metrics.counterfactual(
+            body, facts, lambda fs: draft(llm.prompt(fs))
+        )
+    _metrics_table(rows, f"STR 3중 지표 {account} {date_} ({time.time() - t0:.0f}s)")
+
+
+def _metrics_table(rows: dict[str, metrics.Ratio], title: str) -> None:
+    t = Table(title=title)
+    (
+        t.add_column("지표"),
+        t.add_column("값", justify="right"),
+        t.add_column("분자/분모", justify="right"),
+    )
+    for name, r in rows.items():
+        t.add_row(name, "-" if r.rate is None else f"{r.rate:.2f}", f"{r.hit}/{r.total}")
+    console.print(t)
