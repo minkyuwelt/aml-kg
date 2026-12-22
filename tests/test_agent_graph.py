@@ -72,3 +72,12 @@ def test_gives_up_after_max_tries_without_saving():
 def test_prompt_lists_every_fact_id():
     text = prompt(FACTS)
     assert "[alert:1:A:2022-09-09]" in text and "[tx:1]" in text and "근거" in text
+
+
+def test_state_keeps_facts_as_plain_dicts_for_checkpointer():
+    """체크포인터가 우리 클래스(Fact)를 저장하면 LangGraph가 경고한다. State에는 dict만."""
+    state = graph.start(graph.build(Fake([GOOD]).deps()), "1:A", DAY)
+    assert state["facts"] == [
+        {"id": "alert:1:A:2022-09-09", "type": "alert", "text": "점수 0.999"},
+        {"id": "tx:1", "type": "transaction", "text": "9,800달러"},
+    ]
