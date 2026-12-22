@@ -195,7 +195,7 @@ src/aml_kg/
   graph/     4·5 온톨로지(ttl), SHACL, 적재기, GDS 호출
   match/     6  Splink 설정, LLM 판정
   detect/    7·8 특징 결합, 모델, 구간 경계
-  agent/     9  조사 도구(tools.py), 근거 꾸러미·인용 검사(facts.py), LangGraph 순서도(graph.py), LLM(llm.py), CLI
+  agent/     9  조사 도구(tools.py), 근거 꾸러미·인용 검사(facts.py), LangGraph 순서도(graph.py), LLM(llm.py), 3중 지표(metrics.py), CLI
   mcp/       10 MCP 서버(MCPServer, stdio): 도구 5개 공개
   eval/      평가 세트 분할, 지표
 infra/       Docker 프로필, Flink SQL
