@@ -63,7 +63,7 @@ def standardize(x: np.ndarray) -> Tensor:
     x[:, nonneg] = np.log1p(x[:, nonneg])
     std = x.std(axis=0)
     std[std == 0] = 1
-    return torch.tensor((x - x.mean(axis=0)) / std, dtype=torch.float32)
+    return torch.from_numpy(((x - x.mean(axis=0)) / std).astype(np.float32))
 
 
 def make_graph(
@@ -75,11 +75,13 @@ def make_graph(
 ) -> Graph:
     """계좌 id·거래 쌍·특징 → Graph. positives = 라벨 1 계좌, trainable = 손실에 넣을 계좌."""
     index = {a: i for i, a in enumerate(ids)}
-    src = [index[a] for a, b in pairs] + [index[b] for a, b in pairs]
-    dst = [index[b] for a, b in pairs] + [index[a] for a, b in pairs]
-    y = torch.tensor([float(a in positives) for a in ids])
-    mask = torch.tensor([trainable is None or a in trainable for a in ids])
-    return Graph(ids, standardize(x), torch.tensor([src, dst], dtype=torch.long), y, mask)
+    a = np.fromiter((index[p] for p, _ in pairs), dtype=np.int64, count=len(pairs))
+    b = np.fromiter((index[q] for _, q in pairs), dtype=np.int64, count=len(pairs))
+    edges = np.stack([np.concatenate([a, b]), np.concatenate([b, a])])
+    y = np.fromiter((v in positives for v in ids), dtype=np.float32, count=len(ids))
+    train = set(ids) if trainable is None else trainable
+    keep = np.fromiter((v in train for v in ids), dtype=bool, count=len(ids))
+    return Graph(ids, standardize(x), *map(torch.from_numpy, (edges, y, keep)))
 
 
 def train(g: Graph, epochs: int = EPOCHS, on_epoch=None) -> tuple[Sage, list[float]]:
