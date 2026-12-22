@@ -44,3 +44,6 @@
 장난감 테스트 `tests/test_detect_gnn.py`(스머핑 별 중심이 정상 사슬보다 높은 점수, 양방향 간선, 표준화). 맥 실측은 `make gnn-check`
 → `make gnn-sample` → `make gnn` → `make detect-xgb G=--gnn` → `make eval-hit A=--model=xgb_gnn` → `make tiers-fit M=xgb_gnn`,
 숫자는 `docs/runs/`에.
+
+맥 실측 메모(2026-12-22): `make gnn-check`가 torch의 첫 큰 CPU 연산에서 세그폴트(139). 같은 프로세스에 xgboost·
+scikit-learn·torch가 각자 OpenMP를 올려 충돌한 것으로, `OMP_NUM_THREADS=1`로 해결해 Makefile에 고정. 학습은 mps라 영향 적음.
