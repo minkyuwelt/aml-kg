@@ -36,7 +36,7 @@ v1(초안)과 달라진 결정은 ✱ 표시. 바뀐 이유는 모두 2026년 �
 | F6 | 경보 점수 모델(라벨 0.1%) → 세 구간. 🟢는 평가 세트에서 놓친 세탁 0건일 때만. 일부는 재검토 큐 | 기준선 + 도전 모델, 실험 기록, 경계 결정 기록 |
 | F7 | 고객 이름 ↔ 제재 명단 매칭(철자·순서·음역·별칭). 매칭에 이유를 붙인다 | 설명 가능한 엔티티 매칭 |
 | F8 | 조사 에이전트: 경보 → 주변 그래프 → 제재 확인 → 근거 경로 → STR 초안 → **사람 승인**. 추가 질문 | 상태·중단점 있는 에이전트 흐름, 그래프 질의 |
-| F9 | 에이전트 도구를 외부 AI 클라이언트에서도 쓰기 | 표준 도구 프로토콜 |
+| ~~F9~~ | ~~에이전트 도구를 외부 AI 클라이언트에서도 쓰기~~ (ADR 0017로 철회) | — |
 | F10 | ✱ 조사관 콘솔: 경보 큐(정렬·필터·구간 색), 근거 경로 그래프(클릭해 확장), STR 초안 읽고 고치고 승인. 실무 도구에 가까운 완성도 | 전문 UI 프레임워크 + 그래프 시각화 라이브러리 + 에이전트 중단점을 화면에 연결하는 규약 |
 | N1 | **근거**: 모든 경보·보고서 문장에 거래 ID·경로·점수가 붙는다. 근거 없는 주장 0 | 경로 반환 질의, **출력 계약**(인용 필수 형식), 자동 검사 |
 | N2 | 지연: 재생 거래 유입 → 경보 수십 초 이내 | 스트림 처리 |
@@ -64,7 +64,7 @@ v1(초안)과 달라진 결정은 ✱ 표시. 바뀐 이유는 모두 2026년 �
 | 엔티티 매칭 | ✱ **2단계 캐스케이드: Splink → 경계 구간만 로컬 LLM 판정** | 🆕 | 확률 매칭은 빠르고 설명 가능, LLM은 어려운 쌍만 (F7, N1) | rapidfuzz 단독 / Splink 단독 / LLM 단독 — 정확도와 처리 시간 같이 비교 |
 | 에이전트 | **LangGraph** ✱ + 근거 꾸러미·인용 출력 계약·반사실 점검 (2604.19755 구조) | 🆕 | 분기·반복·사람 승인 interrupt (F8, N1) | Pydantic AI(도구 승인 기능)는 문서 비교군 |
 | 자연어 → Cypher | **고정 템플릿 기본 + 검증 장치 붙은 Text2Cypher 실험** | 🆕 | 10B 미만 모델 정확도가 낮다는 벤치마크 → 템플릿이 기본 (F8, N1) | 템플릿 vs Text2Cypher, 질문 40개 |
-| 도구 공개 | **MCP Python SDK** | 🆕 | 외부 AI 클라이언트에서 같은 도구 (F9) | — |
+| ~~도구 공개~~ | ~~MCP Python SDK~~ → 내부 함수만 (ADR 0017) | — | 소비 클라이언트가 LangGraph 하나뿐, 외부 클라이언트는 안전 규칙과 충돌 | — |
 | LLM 서빙 | ✱ **llama.cpp `llama-server` + Qwen3.5-9B GGUF Q4_K_M** (OpenAI 호환 API, Metal, Docker 밖) | 🆕 | 맥에서 도구 호출이 실제로 되고 가장 단순한 쪽 (C2, N5) | ✱ **vllm-metal**(vLLM 공식 Apple Silicon 플러그인, 2026-09): 4주차 여유 시 같은 요청 20건으로 지연·동시성 비교 (C3) |
 | 실험·추적 | **MLflow 3** (`mlflow.langgraph.autolog()`) | 🆕 | 모델 실험 + 에이전트 trace 한곳, Apache-2.0 (N3) | Langfuse(MIT)·Phoenix(ELv2)는 문서 비교군 |
 | 화면 | ✱ **Next.js(TypeScript) + shadcn/ui + TanStack Table + Neo4j NVL(그래프) + CopilotKit/AG-UI(에이전트·승인 패널)** | 🆕 (React만 경험) | 조사관 콘솔: 경보 큐 표, 근거 경로 그래프, STR 초안 승인이 한 화면 (F10, F8, N1) | Streamlit은 1주차 내부 점검용으로만. 컷 라인 시 AG-UI → REST 승인 버튼 |
@@ -91,7 +91,7 @@ OpenSanctions ─→ Splink ─(경계 쌍만)→ 로컬 LLM 판정 ─→ :MATC
                     ├─ 반사실 점검 (근거 하나 빼면 결론이 바뀌나)
                     └─ STR 초안 → interrupt → 사람 승인
                                 │
-                  MCP 서버 · Next.js 조사관 콘솔 (경보 큐 | NVL 근거 그래프 | AG-UI 승인 패널)
+                  Next.js 조사관 콘솔 (경보 큐 | NVL 근거 그래프 | AG-UI 승인 패널)
 ```
 
 ### 설계 원칙 한 줄 (2026 자료에서 공통으로 나온 것)
@@ -252,7 +252,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 
 | 결정 | 선정 | 비교군·조건 |
 |---|---|---|
-| 도구 공개 (중) | **MCP Python SDK 2.x** — `get_alert`, `get_neighbors`, `check_sanctions`, `run_cypher_readonly`, `save_str_draft` (ADR 0014) | FastAPI REST(기존): 웹 프런트가 주 사용자면 |
+| ~~도구 공개 (중)~~ | ~~MCP Python SDK 2.x~~ → 도구 5개는 `agent/tools.py` 내부 함수로만 (ADR 0014 → 0017) | FastAPI REST(기존): 웹 프런트가 주 사용자면 |
 | 실험 추적 (중) | **MLflow 3** (Apache-2.0, 모델 레지스트리 + `mlflow.langgraph.autolog()`) | Langfuse(MIT, 추적 전용이면 더 가벼움) · Phoenix(ELv2, OpenTelemetry 표준이면) |
 | 실행 (낮음) | Docker Compose 프로필 + Makefile | kind(K8s): 4주 뒤 확장 과제 |
 
@@ -316,7 +316,7 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 - 요구사항 ✅ N3. 모델 실험(F6)과 에이전트 trace(F8)를 한곳에. Langfuse가 추적만 보면 더 가볍지만 모델 레지스트리가 없다.
 
 ### MCP
-- 요구사항 ✅ F9. 단순한 대안 ⚠️ 화면 하나면 불필요 → 컷 라인 1순위.
+- ~~요구사항 ✅ F9.~~ 단순한 대안 ⚠️ 화면 하나면 불필요 → 컷 라인 1순위. **2026-12-22 제거**(ADR 0017): 소비자 없음, 외부 클라이언트는 안전 규칙과 충돌.
 
 ## 5. 리스크와 백업
 
@@ -359,14 +359,14 @@ GNN 학습과 `stream` 전체를 동시에 띄우지 않는다.
 - 템플릿 vs Text2Cypher(검증 장치 5개) · MLflow trace
 - ✱ 콘솔 2차: 에이전트 패널(근거 꾸러미 → STR 초안 → 승인/수정/반려), 근거 ID 클릭 → 그래프·거래로 이동
 
-### 4주차 MCP·평가·마무리
-- MCP 서버, Claude Desktop 시연
+### 4주차 평가·마무리
+- ~~MCP 서버, Claude Desktop 시연~~ (ADR 0017로 제거)
 - 평가: 질문 40개, STR 20건 사람 채점(+3중 지표 자동), 지연 측정, Flink 복구·Neo4j 재생성. `make eval` 한 번으로 표 전부 재생성(ADR 0009)
 - ✱ 선택 과제(남으면): vllm-metal 비교, Tide 데이터 일반화 점검, Kafka share group 경보 큐
 - README, `docs/decisions/`, 포트폴리오
 
 ### 컷 라인
-1. MCP → 2. AG-UI(REST 승인 버튼으로) → 3. Text2Cypher(템플릿만) → 4. GNN(기준선+해석 특징으로 마감) → 5. 캐스케이드의 LLM 단계(Splink만)
+1. ~~MCP~~(제거됨, ADR 0017) → 2. AG-UI(REST 승인 버튼으로) → 3. Text2Cypher(템플릿만) → 4. GNN(기준선+해석 특징으로 마감) → 5. 캐스케이드의 LLM 단계(Splink만)
 
 2주차 MVP(스트림 → 그래프 → 탐지 → 근거 화면)는 지킨다.
 

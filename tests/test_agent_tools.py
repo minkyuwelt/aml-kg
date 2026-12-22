@@ -116,19 +116,3 @@ def test_pack_and_require():
         require([], "t")
     with pytest.raises(ValueError):
         tools._ident("1:A' OR 1=1")
-
-
-def test_mcp_server_exposes_five_tools():
-    pytest.importorskip("mcp")
-    import asyncio
-
-    from aml_kg.mcp import server
-
-    names = sorted(t.name for t in asyncio.run(server.mcp.list_tools()))
-    assert names == [
-        "check_sanctions",
-        "get_alert",
-        "get_neighbors",
-        "run_cypher_readonly",
-        "save_str_draft",
-    ]
