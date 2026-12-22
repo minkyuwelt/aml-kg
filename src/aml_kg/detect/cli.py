@@ -320,6 +320,8 @@ def _gnn_finish(g, out, n: int, epochs: int, t0: float) -> None:
 
 SAMPLE_ACCOUNTS = 10_000
 EDGES_SINCE = "MATCH ()-[s:SENT]->() WHERE s.ts >= localdatetime($start) RETURN count(s) AS n"
+MAX_OUT = """MATCH (a:Account)-[s:SENT]->() WHERE s.ts >= localdatetime($start)
+WITH a, count(s) AS d RETURN max(d) AS n"""
 
 
 @app.command("rules")
@@ -327,8 +329,10 @@ def rules_cmd(check_only: Check = False, sample: Sample = False) -> None:
     """규칙 4개를 Neo4j에서 돌려 (계좌, 날짜)마다 걸린 규칙·거래를 aml.alerts에 쓴다."""
     t0 = time.time()
     driver = store.connect()
-    n = driver.execute_query(EDGES_SINCE, start=EVAL_START.isoformat())[0][0]["n"]
-    info = {"평가 기간 간선(SENT)": n, "규칙": ", ".join(rules.RULES)}
+    start = EVAL_START.isoformat()
+    n = driver.execute_query(EDGES_SINCE, start=start)[0][0]["n"]
+    hub = driver.execute_query(MAX_OUT, start=start)[0][0]["n"]
+    info = {"평가 기간 간선(SENT)": n, "최대 출차수(허브)": hub, "규칙": ", ".join(rules.RULES)}
     console.print(_table("사전 점검", info))
     if check_only:
         driver.close()

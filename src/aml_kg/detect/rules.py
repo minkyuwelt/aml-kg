@@ -39,12 +39,15 @@ MATCH (a)-[o:SENT]->(y:Account) WHERE o.ts > last_in AND o.ts <= last_in + durat
 WITH a, day, ins, collect(DISTINCT y.id) AS tos, collect(o.tx_id) AS outs
 WHERE size(tos) >= $k
 RETURN a.id AS account, day, ins + outs AS txs"""
+# 가변 길이 경로는 Neo4j 5 정량 경로 패턴(QPP). 단계마다 "첫 거래 이후 $days일 안"으로 잘라
+# 펼치는 도중에 가지치기한다(전부 펼친 뒤 거르면 허브 계좌에서 폭발, docs/runs 2026-12-22).
+_HOPS = f"{{{CYCLE_HOPS[0] - 1},{CYCLE_HOPS[1] - 1}}}"  # 첫 간선 제외 → {2,5}
 CYCLE = f"""MATCH (a:Account) WITH a ORDER BY a.id LIMIT $limit
 MATCH (a)-[first:SENT]->(b:Account) WHERE first.ts >= localdatetime($start)
-MATCH p = (b)-[:SENT*{CYCLE_HOPS[0] - 1}..{CYCLE_HOPS[1] - 1}]->(a)
+WITH a, b, first, first.ts AS t0, first.ts + duration({{days: $days}}) AS deadline
+MATCH p = (b) ((x)-[r:SENT]->(y) WHERE r.ts > t0 AND r.ts <= deadline){_HOPS} (a)
 WITH first, [first] + relationships(p) AS rs
 WHERE all(i IN range(0, size(rs) - 2) WHERE rs[i].ts < rs[i + 1].ts)
-  AND rs[-1].ts <= first.ts + duration({{days: $days}})
 UNWIND rs AS r
 RETURN startNode(r).id AS account, date(r.ts) AS day, [x IN rs | x.tx_id] AS txs"""
 RULES = {"CYCLE": CYCLE, "FAN_OUT": FAN_OUT, "FAN_IN": FAN_IN, "GATHER_SCATTER": GATHER_SCATTER}
