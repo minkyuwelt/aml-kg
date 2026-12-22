@@ -1,7 +1,7 @@
 """탐지 CLI. 예: uv run aml-detect xgb --sample (make detect-sample)
 
-xgb  XGBoost 기준선. --no-graph면 특징 표 10열만(xgb_tabular), 기본은 그래프 2열 추가(xgb_graph).
-     --garg면 GARG 17열까지(xgb_garg, 비교군 2), --gnn이면 GNN 33열까지(xgb_gnn, 도전).
+xgb  XGBoost. --no-graph면 10열(xgb_tabular), 기본은 그래프 2열 추가(xgb_graph, 기준선).
+     --garg면 GARG 17열까지(xgb_garg, 비교군), --gnn이면 GNN 33열까지(xgb_gnn, 기본 모델, ADR 0013).
 garg GARG-AML식 모양 특징 17열 → Neo4j Account.garg_* (ADR 0012). --check / --sample / --resume
 gnn  GraphSAGE 임베딩 32열 + 계좌 점수 → Neo4j Account.gnn_* (ADR 0013). --check/--sample/--resume
      --check   특징 표·라벨·Neo4j 속성 수만 보고 끝(쓰지 않음)
@@ -22,7 +22,7 @@ from rich.table import Table
 
 from aml_kg import lake
 from aml_kg.detect import data, garg, labels, tiers, xgb
-from aml_kg.eval.split import CHECK_START, EVAL_START
+from aml_kg.eval.split import CHECK_START, DEFAULT_MODEL, EVAL_START
 from aml_kg.graph import store
 
 app = typer.Typer(add_completion=False)
@@ -118,7 +118,7 @@ def xgb_cmd(
 
 
 @app.command("tiers")
-def tiers_cmd(model: ModelName = "xgb_graph", fit: Fit = False) -> None:
+def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
     """점수 → green/yellow/red. --fit은 보정 기간에서 경계값만 출력, 본 실행은 BOUNDS로 채운다."""
     t0 = time.time()
     with console.status("경보·라벨 읽는 중"):

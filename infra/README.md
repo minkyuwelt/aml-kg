@@ -81,7 +81,7 @@
 16. `make features` → `aml.account_day_features` 전체(멱등, 매번 덮어씀). 끝 검증 `통과`(맥 934,638행, 4.8초). 거래를 다시 적재했으면 이것도 다시.
 17. `make down P=query` → `make up P=graph` → `make detect-check` → 학습/평가 행 수, 라벨 1 수, 특징 열 12, 특징 표에 없는 세탁 사건 수(0이어야 정상). `OK`. Neo4j에 `pagerank`가 없으면 `make gds` 먼저(또는 `G=--no-graph`로 10열만).
 18. `make detect-sample` → 앞 10만 행으로 학습·점수(쓰지 않음). `경보 행 = 평가 행`, 점수 0~1, 중요도 상위 5, `통과`.
-19. `make detect-xgb` → 전체 학습 → `aml.alerts`(model = xgb_graph). 이어서 `make eval-hit A=--model=xgb_graph`로 패턴별 적중률 표. 비교군은 `make detect-xgb G=--no-graph` 뒤 `make eval-hit A=--model=xgb_tabular`. 못 잡은 사건은 `make eval-misses A=--model=xgb_graph`(특징 표 행 0 = 시험지에 없던 사건, ADR 0010 뒤에는 0이어야 정상).
+19. `make detect-xgb` → 전체 학습 → `aml.alerts`(model = xgb_graph, 기준선). 이어서 `make eval-hit A=--model=xgb_graph`로 패턴별 적중률 표. 기본 모델은 27단계의 `xgb_gnn`(ADR 0013). 비교군은 `make detect-xgb G=--no-graph` 뒤 `make eval-hit A=--model=xgb_tabular`. 못 잡은 사건은 `make eval-misses A=--model=xgb_graph`(특징 표 행 0 = 시험지에 없던 사건, ADR 0010 뒤에는 0이어야 정상).
 20. `make tiers-fit` → 보정 기간(09-08~11, `--fit`이 보정/확인 세탁 사건 수를 먼저 보여 준다)에서 GREEN·RED를 계산해 미리 보기(구간별 비율, 확인 기간 전부 🟢인 세탁 사건 수). 쓰지 않는다. 출력된 두 값을 `src/aml_kg/detect/tiers.py`의 `BOUNDS`에 적는 것은 코드 수정(PR)이다(ADR 0011).
 21. `make tiers` → `BOUNDS`로 `aml.alerts.tier`를 채우고 확인 기간(09-12~, 꼬리의 세탁 사건 72개) 놓침 0을 검증. 끝줄 `통과`. `미달`이면 green을 yellow로 바꿔 쓰고(🟢 꺼짐) 그 숫자를 `docs/runs/`에 적는다. 비교군은 `M=xgb_tabular`.
 22. `make garg-check` → 거래 고유 쌍, 허브 제거 뒤 계좌·간선, 제거된 허브 수, **허브에 닿는 세탁 사건 / 전부 허브인 사건**(뒤가 0이어야 정상), Neo4j 접속. `OK`. stream + graph 프로필.
@@ -89,7 +89,7 @@
 24. `make detect-xgb G=--garg` → 29열 모델 `xgb_garg`(허브 계좌는 garg 열이 결측, `garg_is_hub`=1). 이어서 `make eval-hit A=--model=xgb_garg`, `make tiers-fit M=xgb_garg`로 88/113·🟢 57.3%와 비교(채택 규칙은 ADR 0012. 실측 결과 미채택, 비교군).
 25. `make gnn-check` → 계좌·간선(양방향), 특징 열 13(계좌 합 10 + 활동 일수 + GDS 2), **학습 기간 라벨 1 계좌 / 손실에서 뺀 계좌(평가 기간 세탁)**, 장치(mps/cpu), 체크포인트 에폭. `OK`. stream + graph 프로필, `gnn` extra 필요(`uv sync --extra gnn`). Makefile이 `OMP_NUM_THREADS=1`을 붙인다(맥에서 torch CPU 병렬이 xgboost의 OpenMP와 충돌해 세그폴트).
 26. `make gnn-sample` → 앞 1만 계좌 부분 그래프 1에폭 시간과 최대 에폭(200)까지 예상. `통과`. 그다음 `make gnn` → 전체 배치 GraphSAGE 학습(에폭마다 `data/gnn/`에 체크포인트, 손실이 5에폭 연속 안 줄면 조기 종료, 끊기면 `make gnn R=--resume`) → Neo4j `Account.gnn_*` 33열. 끝줄 `통과`, 학습 라벨 1/0의 평균 점수가 보인다(1이 커야 정상).
-27. `make detect-xgb G=--gnn` → 45열 모델 `xgb_gnn`. 이어서 `make eval-hit A=--model=xgb_gnn`, `make tiers-fit M=xgb_gnn`으로 88/113·🟢 57.3%와 비교(채택 규칙은 ADR 0013, 적중·🟢 둘 다).
+27. `make detect-xgb G=--gnn` → 45열 모델 `xgb_gnn`. 이어서 `make eval-hit A=--model=xgb_gnn`, `make tiers-fit M=xgb_gnn`으로 88/113·🟢 57.3%와 비교(채택 규칙은 ADR 0012 6항, 적중·🟢 둘 다). 2026-12-22 실측 93/113·🟢 58.0%로 **기본 모델 채택**: `make tiers`·`make eval-hit`·`make eval-misses`의 기본 model이 `xgb_gnn`.
 
 ### 알아둘 것
 

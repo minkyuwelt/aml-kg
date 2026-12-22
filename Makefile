@@ -159,7 +159,7 @@ detect-check: ## XGBoost 입력 점검: 특징 표 행·라벨 1 수·Neo4j 속�
 detect-sample: ## XGBoost 표본: 앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
 	uv run --extra ml --extra graph aml-detect xgb --sample $(G)
 
-detect-xgb: ## XGBoost 본 실행 → aml.alerts(model=xgb_graph). 10열만: G=--no-graph, GARG 17열: G=--garg, GNN 33열: G=--gnn
+detect-xgb: ## XGBoost 본 실행 → aml.alerts. 기준선 xgb_graph, 기본 모델은 G=--gnn(xgb_gnn). 10열만: G=--no-graph, GARG: G=--garg
 	uv run --extra ml --extra graph aml-detect xgb $(G)
 
 garg-check: ## GARG 사전 점검: 거래 쌍·허브 제거 수·허브에 닿는 세탁 사건·체크포인트 (쓰지 않음). stream + graph
@@ -183,10 +183,10 @@ gnn: ## GNN 본 실행 → Neo4j Account.gnn_* 33열 (ADR 0013). 끊기면 make 
 	$(GNN_RUN) $(R)
 
 tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~11, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular
-	uv run --extra ml --extra graph aml-detect tiers --fit --model $(or $(M),xgb_graph)
+	uv run --extra ml --extra graph aml-detect tiers --fit --model $(or $(M),xgb_gnn)
 
 tiers: ## BOUNDS로 aml.alerts.tier 채우기 + 확인 기간(09-12~) 놓침 0 검증 (ADR 0011)
-	uv run --extra ml --extra graph aml-detect tiers --model $(or $(M),xgb_graph)
+	uv run --extra ml --extra graph aml-detect tiers --model $(or $(M),xgb_gnn)
 
 graph-count: ## Neo4j 라벨별 노드 수·관계 수
 	@docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only --format plain "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS n ORDER BY label UNION ALL MATCH ()-[r]->() RETURN type(r) AS label, count(*) AS n ORDER BY label"
@@ -205,7 +205,7 @@ eval-split: ## 시간 분할(학습 < 09-08 ≤ 평가)·패턴별 사건 수·�
 eval-hit: ## 패턴별 사건 적중률@경보 예산 (ADR 0009). 경보 parquet: make eval-hit A=--alerts=data/alerts.parquet
 	uv run aml-eval hit-rate $(A)
 
-eval-misses: ## 주 예산에서 못 잡은 사건 목록: 거래(달러)·특징 표 행·최고 점수/등수. make eval-misses A=--model=xgb_graph
+eval-misses: ## 주 예산에서 못 잡은 사건 목록: 거래(달러)·특징 표 행·최고 점수/등수. 기본 xgb_gnn, 비교: make eval-misses A=--model=xgb_graph
 	uv run aml-eval misses $(A)
 
 eval-count: ## eval 테이블 점검. tx_labels와 joined는 aml.transactions 건수와 같아야 정상

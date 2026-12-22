@@ -17,7 +17,7 @@ from rich.table import Table
 
 from aml_kg import lake
 from aml_kg.eval import hit_rate
-from aml_kg.eval.split import EVAL_START, MAIN_BUDGET, split
+from aml_kg.eval.split import DEFAULT_MODEL, EVAL_START, MAIN_BUDGET, split
 
 app = typer.Typer(add_completion=False)
 console = Console()
@@ -102,7 +102,7 @@ def _hit_rows(rows: list[dict]) -> list[list]:
 
 
 @app.command("hit-rate")
-def hit_rate_cmd(alerts: Alerts = "", model: Model = "xgb_graph") -> None:
+def hit_rate_cmd(alerts: Alerts = "", model: Model = DEFAULT_MODEL) -> None:
     """패턴별 사건 적중률@경보 예산. 주 표 = 걸친 사건 제외·2배 예산, 보조 = 전부·예산별."""
     t0 = time.perf_counter()
     a = pq.read_table(Path(alerts)) if alerts else _alerts_of(model)
@@ -121,7 +121,7 @@ def hit_rate_cmd(alerts: Alerts = "", model: Model = "xgb_graph") -> None:
 
 
 @app.command("misses")
-def misses_cmd(model: Model = "xgb_graph") -> None:
+def misses_cmd(model: Model = DEFAULT_MODEL) -> None:
     """주 예산(2배)에서 못 잡은 평가 사건 목록. 특징 표 행 0이면 시험지에 없던 사건."""
     a = _alerts_of(model)
     labels = lake.read("eval", "tx_labels")

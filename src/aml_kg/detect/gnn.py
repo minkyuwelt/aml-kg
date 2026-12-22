@@ -153,6 +153,7 @@ def device() -> torch.device:
 def fit(g: Graph, resume: bool, on_epoch=None) -> tuple[Sage, int]:
     """체크포인트를 쓰며 학습. 손실이 PATIENCE 에폭 연속 안 줄면 멈추고 최고 상태로 돌린다."""
     CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
+    torch.manual_seed(0)  # 채택 실측(12-22)은 seed 없이 돌았다. 그 뒤부터 재현 가능
     model, state = Sage(g.x.shape[1]), {"epoch": 0, "best": float("inf"), "bad": 0}
     if resume and (CHECKPOINT_DIR / "state.json").exists():
         state = json.loads((CHECKPOINT_DIR / "state.json").read_text())

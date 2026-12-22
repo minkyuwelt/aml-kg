@@ -17,6 +17,7 @@ EVAL_START = datetime(2022, 9, 8)
 CHECK_START = datetime(2022, 9, 12)
 BUDGET_MULTIPLIERS = (0.5, 1, 2, 4)
 MAIN_BUDGET = 2
+DEFAULT_MODEL = "xgb_gnn"  # 채택 규칙(ADR 0012 6항) 통과로 교체(ADR 0013). 전은 xgb_graph
 
 
 @dataclass(frozen=True)
