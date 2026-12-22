@@ -188,8 +188,8 @@ rules-check: ## 규칙 Cypher 사전 점검: 평가 기간 간선 수 (쓰지 �
 rules-sample: ## 규칙 Cypher 표본: 계좌 1만 개로 규칙별 시간·적중 수 (쓰지 않음)
 	uv run --extra ml --extra graph aml-detect rules --sample
 
-rules: ## 규칙 Cypher 4개 본 실행 → aml.alerts model=rules (ADR 0016). 채점: make eval-hit A=--model=rules
-	uv run --extra ml --extra graph aml-detect rules
+rules: ## 규칙 Cypher 4개 본 실행 → aml.alerts model=rules (ADR 0016). 끊기면 make rules R=--resume
+	uv run --extra ml --extra graph aml-detect rules $(R)
 
 tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~11, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular
 	uv run --extra ml --extra graph aml-detect tiers --fit --model $(or $(M),xgb_gnn)

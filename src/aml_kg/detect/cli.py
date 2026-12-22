@@ -325,7 +325,7 @@ WITH a, count(s) AS d RETURN max(d) AS n"""
 
 
 @app.command("rules")
-def rules_cmd(check_only: Check = False, sample: Sample = False) -> None:
+def rules_cmd(check_only: Check = False, sample: Sample = False, resume: Resume = False) -> None:
     """규칙 4개를 Neo4j에서 돌려 (계좌, 날짜)마다 걸린 규칙·거래를 aml.alerts에 쓴다."""
     t0 = time.time()
     driver = store.connect()
@@ -347,8 +347,11 @@ def rules_cmd(check_only: Check = False, sample: Sample = False) -> None:
         return console.print("[green]OK[/]" if n else "[red]평가 기간 간선이 없다[/]")
     hits, rows = [], {}
     for name in rules.RULES:
-        with console.status(f"{name} 실행 중"):
-            found, sec = rules.run_rule(driver, name, SAMPLE_ACCOUNTS if sample else 0, hubs)
+        if name == "CYCLE" and not sample:
+            found, sec = _cycle_chunks(driver, hubs, resume)
+        else:
+            with console.status(f"{name} 실행 중"):
+                found, sec = rules.run_rule(driver, name, SAMPLE_ACCOUNTS if sample else 0, hubs)
         hits += found
         rows[name] = f"{len(found):,}건 ({sec:,.1f}s)"
     driver.close()
@@ -359,5 +362,15 @@ def rules_cmd(check_only: Check = False, sample: Sample = False) -> None:
     out = rules.alerts(hits, xgb.tx_snapshot_id())
     rows["(계좌, 날짜) 경보"] = out.num_rows
     rows["aml.alerts"] = xgb.publish(out, rules.MODEL)
+    rules.CHECKPOINT.unlink(missing_ok=True)
     console.print(_table(f"끝 검증 ({time.time() - t0:,.1f}s)", rows))
     console.print(f"채점: make eval-hit A=--model={rules.MODEL}")
+
+
+def _cycle_chunks(driver, hubs: list[str], resume: bool) -> tuple[list[rules.Hit], float]:
+    """CYCLE을 계좌 1만 개 구간으로, 진행바와 체크포인트(data/rules/). 끊기면 --resume."""
+    total = len(rules.offsets(rules.account_count(driver)))
+    done = len(rules.load_checkpoint()[0]) if resume else 0
+    with Progress(console=console) as bar:
+        task = bar.add_task("CYCLE (구간 1만 계좌)", total=total, completed=done)
+        return rules.run_cycle(driver, hubs, resume, lambda: bar.advance(task))
