@@ -13,7 +13,8 @@
    **최대 3번**(`MAX_TRIES`). 끝내 떨어지면 `status=failed`로 끝나고 아무것도 저장하지 않는다.
 2. **사람 승인은 LangGraph `interrupt`.** `approve` 노드에서 초안 id·본문을 들고 멈추고, `Command(resume="approved"|"rejected")`로
    이어간다. 스레드 id는 `계좌|날짜`라 같은 경보는 같은 대화로 이어진다. 체크포인터는 지금 메모리(`InMemorySaver`)다. 콘솔(4주차)이
-   붙으면 SQLite 체크포인터로 바꾼다.
+   붙으면 SQLite 체크포인터로 바꾼다. State에는 평범한 값(str, dict, date)만 둔다. `Fact` 객체를 그대로 두면
+   체크포인터가 되살릴 때 LangGraph가 "unregistered type" 경고를 내고 다음 버전부터 막는다(2차 실측에서 확인).
 3. **승인·반려는 `decide_str_draft`가 `str_drafts.status`와 `decided_at`만 바꾼다.** 제출 함수 없음(safety). `rejected`도 행을 남긴다
    (왜 반려했는지는 4주차 콘솔에서 사유 열 추가).
 4. **LLM 입력은 근거 꾸러미 텍스트뿐.** `agent/llm.py`의 프롬프트는 "- [id] 내용" 줄과 규칙 4문장이고, 라벨·KYC 원문·외부 LLM은
