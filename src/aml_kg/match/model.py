@@ -1,7 +1,10 @@
-"""Splink 매처(ADR 0019). 설정 → 학습(u 무작위 표집, m EM) → 예측 → aml.name_matches.
+"""Splink 매처(ADR 0019). 설정 → 학습(u 표집, 이름 m 고정, 생년·국적 EM) → 예측 → aml.name_matches.
 
 항목 3개: 이름(완전 일치 > 단어 순서만 다름 > Jaro-Winkler ≥0.95 > ≥0.9 > 다름. 한 항목 안의
 수준이라 서로 중복 가산되지 않는다), 생년 일치, 국적 일치.
+이름의 m(진짜 쌍에서 각 수준이 나올 확률)은 EM으로 배우지 않고 NAME_M으로 고정한다. 블록 안
+수백만 쌍에 진짜 쌍이 수백뿐이라 EM이 "우연히 철자가 비슷한 남남"을 진짜 무리로 배워 완전 일치
+가중치가 뒤집혔다(ADR 0019 덧붙임). EM은 이름 완전 일치 블록 안에서 생년·국적만 배운다.
 사전 확률(두 임의 레코드가 같은 실체일 확률)은 "이름 완전 일치 또는 단어 정렬 일치" 쌍 수를
 가정 재현율 PRIOR_RECALL로 나눠 추정한다(Splink 표준 방법). 상수로 박으면 데이터 크기가 바뀔 때
 자릿수가 틀어진다.
@@ -24,10 +27,11 @@ from aml_kg.match import BORDER, MATCH_PROB  # noqa: F401  cli가 model.MATCH_PR
 PRIOR_RECALL = (
     0.7  # 결정적 규칙(이름 완전·정렬 일치)이 진짜 쌍의 70%를 잡는다고 가정(Splink 문서 예시 값)
 )
-U_PAIRS = 1e6
+U_PAIRS = 1e7  # 1e6에서는 "단어 순서만 다름"이 한 번도 안 나와 u가 기본값으로 남았다
 SEED = 0
-# m 추정용 EM 블록. 첫 단어끼리뿐 아니라 첫 단어 ↔ 끝 단어도 묶어야 순서 바뀐 쌍이 학습에 든다.
-EM_BLOCK = "l.first3 = r.first3 OR l.first3 = r.last3 OR l.last3 = r.first3"
+# 이름 수준별 m: 완전 일치, 단어 순서만 다름, Jaro-Winkler ≥0.95, ≥0.9, 다름. 비교 수준을 심은 변형
+# (squash·swap·typo)에서 거꾸로 설계한 것(ADR 0019 3항)과 같은 논리의 설계값. 합이 1.
+NAME_M = (0.45, 0.20, 0.20, 0.10, 0.05)
 LEVEL_TEXT = {
     "name": {
         4: "이름 완전 일치",
@@ -54,16 +58,17 @@ NAME_MATCHES = pa.schema(
 
 
 def name_comparison() -> cl.CustomComparison:
+    levels = [
+        cll.ExactMatchLevel("name_norm"),
+        cll.ExactMatchLevel("name_sorted"),
+        cll.JaroWinklerLevel("name_norm", 0.95),
+        cll.JaroWinklerLevel("name_norm", 0.9),
+        cll.ElseLevel(),
+    ]
+    for level, m in zip(levels, NAME_M, strict=True):
+        level.m_probability = m
     return cl.CustomComparison(
-        output_column_name="name",
-        comparison_levels=[
-            cll.NullLevel("name_norm"),
-            cll.ExactMatchLevel("name_norm"),
-            cll.ExactMatchLevel("name_sorted"),
-            cll.JaroWinklerLevel("name_norm", 0.95),
-            cll.JaroWinklerLevel("name_norm", 0.9),
-            cll.ElseLevel(),
-        ],
+        output_column_name="name", comparison_levels=[cll.NullLevel("name_norm"), *levels]
     )
 
 
@@ -115,7 +120,7 @@ def load(customers: list[dict], sanctions: list[dict], path: Path = MODEL_PATH) 
 
 
 def train(customers: list[dict], sanctions: list[dict]) -> Matcher:
-    """사전 확률 → u(무작위 쌍 표집, 우연히 같을 확률) → m(EM_BLOCK 안 EM, 진짜 쌍에서 같을 확률)"""
+    """사전 확률 → u(무작위 쌍 표집, 우연히 같을 확률) → 생년·국적 m(이름 완전 일치 블록 안 EM)"""
     api = DuckDBAPI()
     linker = Linker(_register(api, customers, sanctions), settings())
     t0 = time.time()
@@ -123,7 +128,7 @@ def train(customers: list[dict], sanctions: list[dict]) -> Matcher:
         [block_on("name_norm"), block_on("name_sorted")], recall=PRIOR_RECALL
     )
     linker.training.estimate_u_using_random_sampling(max_pairs=U_PAIRS, seed=SEED)
-    linker.training.estimate_parameters_using_expectation_maximisation(EM_BLOCK)
+    linker.training.estimate_parameters_using_expectation_maximisation(block_on("name_norm"))
     return Matcher(linker, api, time.time() - t0)
 
 

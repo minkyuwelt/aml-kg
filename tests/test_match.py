@@ -98,6 +98,14 @@ def test_splink_toy_end_to_end_scores_exact_names_highest(tmp_path):
         prep.record(f"s{i}|1", f"s{i}", n, "1962", "ru") for i, n in enumerate(sanction_names)
     ]
     m = model.train(customers, sanctions)
+    name_m = [
+        lv["m_probability"]
+        for c in m.linker.misc.save_model_to_json(None)["comparisons"]
+        if c["output_column_name"] == "name"
+        for lv in c["comparison_levels"]
+        if "m_probability" in lv
+    ]
+    assert name_m == list(model.NAME_M)  # EM이 이름 m을 덮어쓰지 않는다
     df = model.predict(m, min_probability=0.0)
     rows = {(r["unique_id_l"], r["entity_id_r"]): r for r in df.to_dict("records")}
     for i in range(30):
