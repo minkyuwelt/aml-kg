@@ -1,18 +1,19 @@
-"""Splink 매처(ADR 0019). 설정 → 학습(u 표집, 이름 m 고정, 생년·국적 EM) → 예측 → aml.name_matches.
+"""Splink 매처(ADR 0019). m·u·사전 확률을 세거나 설계값으로 채운 설정 → 예측 → aml.name_matches.
 
 항목 3개: 이름(완전 일치 > 단어 순서만 다름 > Jaro-Winkler ≥0.95 > ≥0.9 > 다름. 한 항목 안의
 수준이라 서로 중복 가산되지 않는다), 생년 일치, 국적 일치.
-이름의 m(진짜 쌍에서 각 수준이 나올 확률)은 EM으로 배우지 않고 NAME_M으로 고정한다. 블록 안
-수백만 쌍에 진짜 쌍이 수백뿐이라 EM이 "우연히 철자가 비슷한 남남"을 진짜 무리로 배워 완전 일치
-가중치가 뒤집혔다(ADR 0019 덧붙임). EM은 이름 완전 일치 블록 안에서 생년·국적만 배운다.
-사전 확률(두 임의 레코드가 같은 실체일 확률)은 "이름 완전 일치 또는 단어 정렬 일치" 쌍 수를
-가정 재현율 PRIOR_RECALL로 나눠 추정한다(Splink 표준 방법). 상수로 박으면 데이터 크기가 바뀔 때
-자릿수가 틀어진다.
+학습(EM·무작위 표집)은 하지 않는다(ADR 0019 덧붙임 2). 진짜 쌍이 수백뿐이라 EM이 이름 m을 거꾸로
+배웠고, 실제 이름은 다양해서 무작위 1,000만 쌍에도 우연 일치가 0번이라 u를 못 쟀다. 대신
+- m(진짜 쌍에서 각 수준이 나올 확률)은 설계값 NAME_M·BIRTH_M·NAT_M,
+- u(남남 쌍에서 우연히 같을 확률)는 값별 개수 곱의 합 ÷ 쌍 수로 **전수** 계산(coincidence_rate),
+  유사도 수준만 완전 일치 u의 배수(JW_U_FACTOR),
+- 사전 확률은 1 ÷ 제재 이름 수: "이 고객이 명단에 있다면 어느 항목인가"를 묻는 심사 자세.
 블로킹 3개: 첫 단어 앞 3자, 끝 단어 앞 3자, 단어 정렬 이름. 셋 중 하나만 맞으면 비교한다.
 설명은 항목별 match weight(log2 베이즈 인자)를 글로 푼 것이라 "왜 같은 사람인가"가 그대로 남는다.
 """
 
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,14 +25,15 @@ from splink import DuckDBAPI, Linker, SettingsCreator, block_on
 
 from aml_kg.match import BORDER, MATCH_PROB  # noqa: F401  cli가 model.MATCH_PROB로 읽는다
 
-PRIOR_RECALL = (
-    0.7  # 결정적 규칙(이름 완전·정렬 일치)이 진짜 쌍의 70%를 잡는다고 가정(Splink 문서 예시 값)
-)
-U_PAIRS = 1e7  # 1e6에서는 "단어 순서만 다름"이 한 번도 안 나와 u가 기본값으로 남았다
-SEED = 0
 # 이름 수준별 m: 완전 일치, 단어 순서만 다름, Jaro-Winkler ≥0.95, ≥0.9, 다름. 비교 수준을 심은 변형
 # (squash·swap·typo)에서 거꾸로 설계한 것(ADR 0019 3항)과 같은 논리의 설계값. 합이 1.
 NAME_M = (0.45, 0.20, 0.20, 0.10, 0.05)
+# 유사도 ≥0.95, ≥0.9 수준의 u = 완전 일치 u × 배수. 480억 쌍을 다 볼 수 없어 설계값.
+JW_U_FACTOR = (10, 100)
+# 진짜 쌍에서 생년·국적이 같을 확률. 명단의 생년은 여러 개거나 비어 있고 심은 300은 원래 합성값을
+# 둬서 불일치라 "모르면 반반". 일치 +4~5비트, 불일치 -1비트 정도가 된다.
+BIRTH_M = 0.5
+NAT_M = 0.5
 LEVEL_TEXT = {
     "name": {
         4: "이름 완전 일치",
@@ -57,7 +59,29 @@ NAME_MATCHES = pa.schema(
 )
 
 
-def name_comparison() -> cl.CustomComparison:
+def coincidence_rate(left: list[dict], right: list[dict], col: str) -> float:
+    """두 표에서 col 값이 우연히 같은 쌍의 비율(None 제외). 값별 개수 곱의 합 ÷ 쌍 수. 전수 계산."""
+    cl_, cr = Counter(r[col] for r in left if r[col]), Counter(r[col] for r in right if r[col])
+    pairs = sum(cl_.values()) * sum(cr.values())
+    same = sum(n * cr.get(k, 0) for k, n in cl_.items())
+    return max(same, 1) / max(pairs, 1)  # 0이면 log2가 터지므로 "한 쌍"으로 바닥을 둔다
+
+
+def name_u(customers: list[dict], sanctions: list[dict]) -> tuple[float, ...]:
+    """이름 수준별 u. 정렬 일치 수준은 '정렬은 같은데 완전 일치는 아닌' 쌍이라 차이를 쓴다."""
+    exact = coincidence_rate(customers, sanctions, "name_norm")
+    sorted_only = max(coincidence_rate(customers, sanctions, "name_sorted") - exact, exact / 10)
+    jw = tuple(exact * f for f in JW_U_FACTOR)
+    return (exact, sorted_only, *jw, 1 - exact - sorted_only - sum(jw))
+
+
+def _with_params(levels: list, ms: tuple[float, ...], us: tuple[float, ...]) -> list:
+    for level, m, u in zip(levels, ms, us, strict=True):
+        level.m_probability, level.u_probability = m, u
+    return levels
+
+
+def name_comparison(us: tuple[float, ...]) -> cl.CustomComparison:
     levels = [
         cll.ExactMatchLevel("name_norm"),
         cll.ExactMatchLevel("name_sorted"),
@@ -65,20 +89,32 @@ def name_comparison() -> cl.CustomComparison:
         cll.JaroWinklerLevel("name_norm", 0.9),
         cll.ElseLevel(),
     ]
-    for level, m in zip(levels, NAME_M, strict=True):
-        level.m_probability = m
     return cl.CustomComparison(
-        output_column_name="name", comparison_levels=[cll.NullLevel("name_norm"), *levels]
+        output_column_name="name",
+        comparison_levels=[cll.NullLevel("name_norm"), *_with_params(levels, NAME_M, us)],
     )
 
 
-def settings() -> SettingsCreator:
+def exact_comparison(col: str, m: float, u: float) -> cl.CustomComparison:
+    levels = _with_params([cll.ExactMatchLevel(col), cll.ElseLevel()], (m, 1 - m), (u, 1 - u))
+    return cl.CustomComparison(
+        output_column_name=col, comparison_levels=[cll.NullLevel(col), *levels]
+    )
+
+
+def settings(customers: list[dict], sanctions: list[dict]) -> SettingsCreator:
+    """m·u·사전 확률이 전부 들어 있어 학습 없이 바로 예측한다."""
     return SettingsCreator(
         link_type="link_only",
+        probability_two_random_records_match=1 / len(sanctions),
         comparisons=[
-            name_comparison(),
-            cl.ExactMatch("birth_year"),
-            cl.ExactMatch("nationality"),
+            name_comparison(name_u(customers, sanctions)),
+            exact_comparison(
+                "birth_year", BIRTH_M, coincidence_rate(customers, sanctions, "birth_year")
+            ),
+            exact_comparison(
+                "nationality", NAT_M, coincidence_rate(customers, sanctions, "nationality")
+            ),
         ],
         blocking_rules_to_generate_predictions=[
             block_on("first3"),
@@ -120,15 +156,10 @@ def load(customers: list[dict], sanctions: list[dict], path: Path = MODEL_PATH) 
 
 
 def train(customers: list[dict], sanctions: list[dict]) -> Matcher:
-    """사전 확률 → u(무작위 쌍 표집, 우연히 같을 확률) → 생년·국적 m(이름 완전 일치 블록 안 EM)"""
+    """u 전수 계산 + 설계값 m + 사전 확률 1/이름 수로 설정을 채운다. EM·표집 없음(수 초)."""
     api = DuckDBAPI()
-    linker = Linker(_register(api, customers, sanctions), settings())
     t0 = time.time()
-    linker.training.estimate_probability_two_random_records_match(
-        [block_on("name_norm"), block_on("name_sorted")], recall=PRIOR_RECALL
-    )
-    linker.training.estimate_u_using_random_sampling(max_pairs=U_PAIRS, seed=SEED)
-    linker.training.estimate_parameters_using_expectation_maximisation(block_on("name_norm"))
+    linker = Linker(_register(api, customers, sanctions), settings(customers, sanctions))
     return Matcher(linker, api, time.time() - t0)
 
 
