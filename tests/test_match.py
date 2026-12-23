@@ -91,7 +91,11 @@ def test_coincidence_rate_counts_every_pair_and_floors_at_one():
     left, right = [rec(1, "Kim Min"), rec(2, "Kim Min")], [rec(3, "Min Kim"), rec(4, "Kim Min")]
     us = model.name_u(left, right)
     assert us[0] == 0.5 and us[1] == 0.5  # 완전 일치 2/4, 정렬만 일치 2/4
-    assert us[2:4] == (5.0, 50.0) and abs(sum(us) - 1) < 1e-12  # 유사도 u는 배수, 합 1
+    assert us[2:5] == (0.25, 0.25, 0.25) and abs(sum(us) - 1) < 1e-12  # 측정 0번 → 한 쌍 바닥, 합 1
+    sim = model.similarity_u(
+        [rec(1, "Viktor Petrob"), rec(2, "Hotel Oasis")], [rec(3, "Viktor Petrov"), rec(4, "Zzz")]
+    )
+    assert sim[0] == 1 / 4  # 편집 거리 1 쌍 하나(Petrob↔Petrov), 나머지는 바닥
 
 
 def test_splink_toy_end_to_end_scores_exact_names_highest(tmp_path):
@@ -125,8 +129,8 @@ def test_splink_toy_end_to_end_scores_exact_names_highest(tmp_path):
     rows = {(r["unique_id_l"], r["entity_id_r"]): r for r in df.to_dict("records")}
     for i in range(30):
         r = rows.get((f"c{i}", f"s{i}"))
-        if plant.VARIANTS[i % 3] == "typo":  # 글자 하나 바뀐 이름은 유사도 수준으로 잡힌다
-            assert r is None or "이름 유사도" in model.explain(r)
+        if plant.VARIANTS[i % 3] == "typo":  # 글자 하나 바뀐 이름은 편집 거리 1로 잡힌다
+            assert r is not None and model.explain(r).startswith("글자 하나 차이 +")
         else:  # squash·swap은 정규화로 완전 일치가 되어 경계 하한 위
             assert r["match_probability"] > 0.3 and model.explain(r).startswith(
                 ("이름 완전 일치 +", "단어 순서만 다름 +")

@@ -1,17 +1,22 @@
 """Splink 매처(ADR 0019). m·u·사전 확률을 세거나 설계값으로 채운 설정 → 예측 → aml.name_matches.
 
-항목 3개: 이름(완전 일치 > 단어 순서만 다름 > Jaro-Winkler ≥0.95 > ≥0.9 > 다름. 한 항목 안의
-수준이라 서로 중복 가산되지 않는다), 생년 일치, 국적 일치.
+항목 3개: 이름(완전 일치 > 단어 순서만 다름 > 편집 거리 ≤1 > Jaro-Winkler ≥0.95 > ≥0.9 > 다름. 한
+항목 안의 수준이라 서로 중복 가산되지 않는다), 생년 일치, 국적 일치. 편집 거리(Levenshtein) 1은
+"글자 하나만 다름"을 정확히 집는다. 유사도 0.9~0.95 구간은 남남 쌍에서도 77만 쌍에 한 번꼴이라
+점수를 크게 줄 수 없었다(덧붙임 3).
 학습(EM·무작위 표집)은 하지 않는다(ADR 0019 덧붙임 2). 진짜 쌍이 수백뿐이라 EM이 이름 m을 거꾸로
 배웠고, 실제 이름은 다양해서 무작위 1,000만 쌍에도 우연 일치가 0번이라 u를 못 쟀다. 대신
 - m(진짜 쌍에서 각 수준이 나올 확률)은 설계값 NAME_M·BIRTH_M·NAT_M,
 - u(남남 쌍에서 우연히 같을 확률)는 값별 개수 곱의 합 ÷ 쌍 수로 **전수** 계산(coincidence_rate),
-  유사도 수준만 완전 일치 u의 배수(JW_U_FACTOR),
+  편집 거리·유사도 수준은 무작위 1만 × 1만 쌍에서 rapidfuzz로 **측정**(similarity_u, 0.2초),
 - 사전 확률은 1 ÷ 제재 이름 수: "이 고객이 명단에 있다면 어느 항목인가"를 묻는 심사 자세.
-블로킹 3개: 첫 단어 앞 3자, 끝 단어 앞 3자, 단어 정렬 이름. 셋 중 하나만 맞으면 비교한다.
+블로킹 5개: 정규화 이름, 첫 단어 앞 3자, 끝 단어 앞 3자, 이름 끝 3자, 단어 정렬 이름. 하나만 맞으면
+비교한다. 정규화 이름·끝 3자는 덧붙임 3에서 추가(첫 단어가 2자 이하인 squash, 한 단어 이름 앞 3자의
+typo가 비교조차 안 됐다).
 설명은 항목별 match weight(log2 베이즈 인자)를 글로 푼 것이라 "왜 같은 사람인가"가 그대로 남는다.
 """
 
+import random
 import time
 from collections import Counter
 from dataclasses import dataclass
@@ -21,23 +26,26 @@ import pandas as pd
 import pyarrow as pa
 import splink.comparison_level_library as cll
 import splink.comparison_library as cl
+from rapidfuzz.distance import JaroWinkler, Levenshtein
+from rapidfuzz.process import cdist
 from splink import DuckDBAPI, Linker, SettingsCreator, block_on
 
 from aml_kg.match import BORDER, MATCH_PROB  # noqa: F401  cli가 model.MATCH_PROB로 읽는다
 
-# 이름 수준별 m: 완전 일치, 단어 순서만 다름, Jaro-Winkler ≥0.95, ≥0.9, 다름. 비교 수준을 심은 변형
-# (squash·swap·typo)에서 거꾸로 설계한 것(ADR 0019 3항)과 같은 논리의 설계값. 합이 1.
-NAME_M = (0.45, 0.20, 0.20, 0.10, 0.05)
-# 유사도 ≥0.95, ≥0.9 수준의 u = 완전 일치 u × 배수. 480억 쌍을 다 볼 수 없어 설계값.
-JW_U_FACTOR = (10, 100)
+# 이름 수준별 m: 완전 일치, 단어 순서만 다름, 편집 거리 ≤1, Jaro-Winkler ≥0.95, ≥0.9, 다름.
+# 심은 변형(squash·swap·typo)에서 거꾸로 설계한 비교 수준(ADR 0019 3항)과 같은 논리의 설계값. 합 1.
+NAME_M = (0.40, 0.20, 0.20, 0.10, 0.05, 0.05)
+U_SAMPLE = 10_000  # 편집 거리·유사도 u 측정용 무작위 표본(한쪽 크기). 1만 × 1만 = 1억 쌍
+SEED = 0
 # 진짜 쌍에서 생년·국적이 같을 확률. 명단의 생년은 여러 개거나 비어 있고 심은 300은 원래 합성값을
 # 둬서 불일치라 "모르면 반반". 일치 +4~5비트, 불일치 -1비트 정도가 된다.
 BIRTH_M = 0.5
 NAT_M = 0.5
 LEVEL_TEXT = {
     "name": {
-        4: "이름 완전 일치",
-        3: "단어 순서만 다름",
+        5: "이름 완전 일치",
+        4: "단어 순서만 다름",
+        3: "글자 하나 차이",
         2: "이름 유사도 0.95 이상",
         1: "이름 유사도 0.9 이상",
         0: "이름 다름",
@@ -67,12 +75,31 @@ def coincidence_rate(left: list[dict], right: list[dict], col: str) -> float:
     return max(same, 1) / max(pairs, 1)  # 0이면 log2가 터지므로 "한 쌍"으로 바닥을 둔다
 
 
+def similarity_u(customers: list[dict], sanctions: list[dict]) -> tuple[float, float, float]:
+    """편집 거리 1, 유사도 ≥0.95, 0.9~0.95 수준의 u: 무작위 U_SAMPLE × U_SAMPLE 쌍을 rapidfuzz로
+    전부 재서 센다(완전·정렬 일치는 전수 계산이 있으니 뺀다). 1,000행씩 잘라 메모리를 아낀다.
+    0번이면 한 쌍으로 바닥."""
+    rng = random.Random(SEED)
+    a = [r["name_norm"] for r in rng.sample(customers, min(U_SAMPLE, len(customers)))]
+    b = [r["name_norm"] for r in rng.sample(sanctions, min(U_SAMPLE, len(sanctions)))]
+    counts = [0, 0, 0]
+    for i in range(0, len(a), 1000):
+        lev = cdist(a[i : i + 1000], b, scorer=Levenshtein.distance, score_cutoff=1, workers=-1)
+        jw = cdist(a[i : i + 1000], b, scorer=JaroWinkler.normalized_similarity, score_cutoff=0.9)
+        far = lev >= 2  # 편집 거리 0·1이 아닌 쌍만 유사도 수준 후보
+        counts[0] += int((lev == 1).sum())
+        counts[1] += int((far & (jw >= 0.95)).sum())
+        counts[2] += int((far & (jw >= 0.9) & (jw < 0.95)).sum())
+    pairs = len(a) * len(b)
+    return tuple(max(n, 1) / pairs for n in counts)
+
+
 def name_u(customers: list[dict], sanctions: list[dict]) -> tuple[float, ...]:
     """이름 수준별 u. 정렬 일치 수준은 '정렬은 같은데 완전 일치는 아닌' 쌍이라 차이를 쓴다."""
     exact = coincidence_rate(customers, sanctions, "name_norm")
     sorted_only = max(coincidence_rate(customers, sanctions, "name_sorted") - exact, exact / 10)
-    jw = tuple(exact * f for f in JW_U_FACTOR)
-    return (exact, sorted_only, *jw, 1 - exact - sorted_only - sum(jw))
+    sim = similarity_u(customers, sanctions)
+    return (exact, sorted_only, *sim, 1 - exact - sorted_only - sum(sim))
 
 
 def _with_params(levels: list, ms: tuple[float, ...], us: tuple[float, ...]) -> list:
@@ -85,6 +112,7 @@ def name_comparison(us: tuple[float, ...]) -> cl.CustomComparison:
     levels = [
         cll.ExactMatchLevel("name_norm"),
         cll.ExactMatchLevel("name_sorted"),
+        cll.LevenshteinLevel("name_norm", 1),
         cll.JaroWinklerLevel("name_norm", 0.95),
         cll.JaroWinklerLevel("name_norm", 0.9),
         cll.ElseLevel(),
@@ -117,8 +145,10 @@ def settings(customers: list[dict], sanctions: list[dict]) -> SettingsCreator:
             ),
         ],
         blocking_rules_to_generate_predictions=[
+            block_on("name_norm"),
             block_on("first3"),
             block_on("last3"),
+            block_on("right(name_norm, 3)"),
             block_on("name_sorted"),
         ],
         retain_intermediate_calculation_columns=True,
