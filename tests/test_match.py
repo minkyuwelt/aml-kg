@@ -79,6 +79,21 @@ def test_sample_pairs_filters_schema_and_latin_and_caps_names():
     assert len(left) == 5 and right[0]["pair_id"] == 1 and right[0]["birth_year"] == "1962"
 
 
+def test_coincidence_rate_counts_every_pair_and_floors_at_one():
+    pytest.importorskip("splink")
+    from aml_kg.match import model
+
+    left = [{"k": "A"}, {"k": "A"}, {"k": "B"}, {"k": None}]
+    right = [{"k": "A"}, {"k": "C"}]
+    assert model.coincidence_rate(left, right, "k") == 2 / 6  # A·A 두 쌍 / 3×2, None 제외
+    assert model.coincidence_rate(left, [{"k": "Z"}], "k") == 1 / 3  # 0쌍은 한 쌍으로 바닥
+    rec = lambda i, n: prep.record(str(i), str(i), n, None, None)  # noqa: E731
+    left, right = [rec(1, "Kim Min"), rec(2, "Kim Min")], [rec(3, "Min Kim"), rec(4, "Kim Min")]
+    us = model.name_u(left, right)
+    assert us[0] == 0.5 and us[1] == 0.5  # 완전 일치 2/4, 정렬만 일치 2/4
+    assert us[2:4] == (5.0, 50.0) and abs(sum(us) - 1) < 1e-12  # 유사도 u는 배수, 합 1
+
+
 def test_splink_toy_end_to_end_scores_exact_names_highest(tmp_path):
     pytest.importorskip("splink")
     from aml_kg.match import model
