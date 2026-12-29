@@ -21,7 +21,7 @@ from aml_kg.eval.split import Split
 
 MODEL = "xgb_gnn_stop"
 CANDIDATE_SEED = 0  # 후보는 미리 정한 seed 하나. 나머지는 흔들림 범위 기록용(ADR 0023 6항)
-NOW = {"hit": 93, "green": 0.761}  # 지금 xgb_gnn. docs/runs/2026-12-29-green-floor-mac.md
+NOW = {"hit": 99, "green": 0.761}  # 지금 xgb_gnn(382에폭). 2026-12-29-gnn-stop-eval-mac.md
 SAME_HITS = 3  # 적중 차이가 이 안쪽이면 "올랐다"가 아니라 "재현되는 가중치"(ADR 0021 덧붙임)
 ROWS = Path("data/gnn/stop/eval.jsonl")  # seed마다 한 줄(체크포인트)
 WEIGHTS = Path("data/gnn/stop/seed0.pt")
