@@ -79,7 +79,7 @@
 14. `make up P=query` 뒤 `make features-check` → 거래 표 행 수·날짜 범위(맥 09-01~09-24)·달러 거래 비율(맥 37%, 금액 열에만 반영)·기존 표. `OK`. Trino가 안 떠 있으면 `make up P=query`.
 15. `make features-sample` → 첫 날짜 하루만 만들어 `쓴 행 = 기대(고유 계좌·날짜)`, `null 0`, `통과`. 전체 예상 시간이 찍힌다.
 16. `make features` → `aml.account_day_features` 전체(멱등, 매번 덮어씀). 끝 검증 `통과`(맥 934,638행, 4.8초). 거래를 다시 적재했으면 이것도 다시.
-17. `make down P=query` → `make up P=graph` → `make detect-check` → 학습/평가 행 수, 라벨 1 수, 특징 열 12, 특징 표에 없는 세탁 사건 수(0이어야 정상). `OK`. Neo4j에 `pagerank`가 없으면 `make gds` 먼저(또는 `G=--no-graph`로 10열만).
+17. `make down P=query` → `make up P=graph` → `make detect-check` → 학습/평가 행 수, 라벨 1 수, 특징 열 13, 특징 표에 없는 세탁 사건 수(0이어야 정상). `OK`. Neo4j에 `pagerank`가 없으면 `make gds` 먼저(또는 `G=--no-graph`로 11열만).
 18. `make detect-sample` → 앞 10만 행으로 학습·점수(쓰지 않음). `경보 행 = 평가 행`, 점수 0~1, 중요도 상위 5, `통과`.
 19. `make detect-xgb` → 전체 학습 → `aml.alerts`(model = xgb_graph, 기준선). 이어서 `make eval-hit A=--model=xgb_graph`로 패턴별 적중률 표. 기본 모델은 27단계의 `xgb_gnn`(ADR 0013). 비교군은 `make detect-xgb G=--no-graph` 뒤 `make eval-hit A=--model=xgb_tabular`. 못 잡은 사건은 `make eval-misses A=--model=xgb_graph`(특징 표 행 0 = 시험지에 없던 사건, ADR 0010 뒤에는 0이어야 정상).
 20. `make tiers-fit` → 보정 기간(09-08~11, `--fit`이 보정/확인 세탁 사건 수를 먼저 보여 준다)에서 GREEN·RED를 계산해 미리 보기(구간별 비율, 확인 기간 전부 🟢인 세탁 사건 수). 쓰지 않는다. 출력된 두 값을 `src/aml_kg/detect/tiers.py`의 `BOUNDS`에 적는 것은 코드 수정(PR)이다(ADR 0011).
@@ -101,6 +101,7 @@
 36. GNN을 멈출 에폭 세기(ADR 0023, stream + graph 프로필): `make gnn-stop-check` → 검증 시작 날짜, 세탁 계좌·라벨 0 계좌의 학습/검증 수, `OK`. `make gnn-stop-sample` → seed 1개·5에폭 곡선 표와 `통과 전체 예상 약 N분`. `make gnn-stop`(seed 5개 × 1,000에폭, 약 30분) → `에폭별 검증 AP` 표(`← 선택`이 고른 에폭)와 `고르기` 표(지금 규칙이 고르는 에폭과 비교), 끝줄 `통과`. `data/gnn/stop.jsonl`·`stop.json`만 쓰고 Neo4j·경보 표는 그대로다. 끊기면 `make gnn-stop R=--resume`(끝난 seed는 건너뜀).
 37. 고른 에폭 채점(ADR 0023 6항, stream + graph 프로필, 36번 뒤): `make gnn-stop-eval-check` → `검증으로 고른 에폭`과 지금 `xgb_gnn`을 같은 채점기로 다시 채점한 값(`93/113 / 76.1%`, 기록과 같아야 함), `OK`. `make gnn-stop-eval-sample` → seed 1개·5에폭·학습 행 10분의 1로 끝까지, `통과 전체 예상 약 N분`(쓰지 않음). `make gnn-stop-eval` → seed 5개를 고른 에폭 고정으로 다시 학습해 `평가 기간 채점` 표(지금 모델, 후보 seed 0, seed 1~4의 적중·🟢), 범위 한 줄, 채택 조건 통과/미달 한 줄, 끝줄 `통과`. 쓰는 것은 `aml.alerts`의 `xgb_gnn_stop` 행과 `data/gnn/stop/`뿐이고 Neo4j `gnn_*`·`xgb_gnn` 경보는 그대로다. 끊기면 `make gnn-stop-eval R=--resume`.
 38. 🟢 경계의 여유 세기(ADR 0024, stream 프로필): `make tiers-fit` → 구간 표 끝에 `보정 기간 바닥 사건 3개(번호 점수)`, `지금 여유 / 센 여유(1 - 최저/둘째, ADR 0024)`, `센 여유로 GREEN(🟢 비율) / 확인 기간 놓침` 세 줄. 미리 보기라 쓰지 않는다. 다른 모델은 `make tiers-fit M=xgb_graph`. 센 값으로 MARGIN을 0.20으로 바꾼 뒤(ADR 0024 덧붙임)에는 `make tiers` → `GREEN / RED` `0.3834 / 0.9674`, 🟢 약 72.9%, 확인 기간 놓침 0개, `통과`.
+39. 되돌아온 돈 열(ADR 0025, query → graph 프로필): `make up P=query` → `make features-check` → `make features-sample` → `make features` → 끝 검증에 `되돌아온 돈이 있는 행`, `통과`. `make trino-sql Q="select count(*) from account_day_features where roundtrip_gap_h >= 0 and day < date '2022-09-08'"` → 2,909. `make down P=query` → `make up P=graph` → `make detect-xgb` → `make detect-xgb G=--gnn` → `make eval-hit` → `make tiers-fit`. `make gnn`은 다시 돌리지 않는다. 채택 규칙은 ADR 0025.
 
 ### 알아둘 것
 

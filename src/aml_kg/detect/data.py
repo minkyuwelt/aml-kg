@@ -24,6 +24,8 @@ DAY_COLUMNS = (
     "cnt_out_day", "sum_out_day", "cnt_in_day", "sum_in_day", "n_counterparties_day",
     "cnt_non_usd_day", "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h",
 )  # fmt: skip
+# 되돌아온 돈(ADR 0025). GNN의 계좌 특징(DAY_COLUMNS의 기간 합)에는 넣지 않는다: -1은 더할 수 없다
+TABLE_COLUMNS = (*DAY_COLUMNS, "roundtrip_gap_h")
 GRAPH_COLUMNS = ("pagerank", "community_size")
 GNN_HIDDEN = 32  # detect/gnn.py가 쓴다. 여기 두는 이유: torch 없이도 열 이름을 알기 위해
 GNN_COLUMNS = (*(f"gnn_{i}" for i in range(GNN_HIDDEN)), "gnn_score")
@@ -81,7 +83,7 @@ def load(
     feats = lake.read("aml", TABLE)
     if limit:
         feats = feats.slice(0, limit)
-    columns = DAY_COLUMNS
+    columns = TABLE_COLUMNS
     if with_graph:
         driver = store.connect()
         g = graph_features(driver)
@@ -91,7 +93,7 @@ def load(
         if g.num_rows == 0:
             raise SystemExit("Neo4j에 pagerank가 없다. `make gds`를 먼저 돌리거나 --no-graph")
         feats = feats.join(g, "account", join_type="left outer")
-        columns = DAY_COLUMNS + GRAPH_COLUMNS
+        columns = TABLE_COLUMNS + GRAPH_COLUMNS
         if with_garg:
             if gg.num_rows == 0:
                 raise SystemExit("Neo4j에 garg_is_hub가 없다. `make garg`를 먼저")
@@ -105,6 +107,6 @@ def load(
     x = np.column_stack(
         [feats[c].to_numpy(zero_copy_only=False).astype("float64") for c in columns]
     )
-    base = len(DAY_COLUMNS) + len(GRAPH_COLUMNS)  # garg·gnn 열의 NaN(허브·그래프 밖)은 결측으로
+    base = len(TABLE_COLUMNS) + len(GRAPH_COLUMNS)  # garg·gnn 열의 NaN(허브·그래프 밖)은 결측으로
     x[:, :base] = np.nan_to_num(x[:, :base])
     return Matrix(feats.select(["account", "day"]), x, columns)

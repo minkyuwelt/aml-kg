@@ -1,6 +1,6 @@
 """탐지 CLI. 예: uv run aml-detect xgb --sample (make detect-sample)
 
-xgb  XGBoost. --no-graph면 10열(xgb_tabular), 기본은 그래프 2열 추가(xgb_graph, 기준선).
+xgb  XGBoost. --no-graph면 11열(xgb_tabular), 기본은 그래프 2열 추가(xgb_graph, 기준선).
      --garg면 GARG 17열까지(xgb_garg, 비교군), --gnn이면 GNN 33열까지(xgb_gnn, 기본 모델, ADR 0013).
 garg GARG-AML식 모양 특징 17열 → Neo4j Account.garg_* (ADR 0012). --check / --sample / --resume
 gnn  GraphSAGE 임베딩 32열 + 계좌 점수 → Neo4j Account.gnn_* (ADR 0013). --check/--sample/--resume
@@ -166,7 +166,7 @@ def tune_cmd(check_only: Check = False, sample: Sample = False, resume: Resume =
     """학습 기간을 앞(학습)·뒤(검증)로 나눠 설정 격자를 돌리고 가장 나은 것을 params.json에."""
     t0 = time.time()
     with console.status("특징 표·라벨 읽는 중"):
-        m = data.load(with_graph=True)  # 12열. GNN 열은 검증 구간 라벨로 배운 값이라 쓰지 않는다
+        m = data.load(with_graph=True)  # 13열. GNN 열은 검증 구간 라벨로 배운 값이라 쓰지 않는다
         laundering = labels.laundering_keys()
         y = labels.attach(m.keys, laundering)
     spans = tune.event_spans(laundering)

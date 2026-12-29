@@ -53,6 +53,7 @@ def build_cmd(check_only: Check = False, sample: Sample = False) -> None:
     rows = {
         "쓴 행": written, "기대(고유 계좌·날짜)": want, "null 있는 행": s["null_rows"],
         "rapid_out_ratio_2h 범위": f"{s['ratio_min']:.2f} ~ {s['ratio_max']:.2f}",
+        "되돌아온 돈이 있는 행": s["roundtrip"],
     }  # fmt: skip
     console.print(_table(f"끝 검증 ({took:,.1f}s{', 표본 하루' if sample else ''})", rows))
     ok = features.passed(s, want)
