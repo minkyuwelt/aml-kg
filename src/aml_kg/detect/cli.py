@@ -9,7 +9,7 @@ gnn  GraphSAGE 임베딩 32열 + 계좌 점수 → Neo4j Account.gnn_* (ADR 0013
 rules 규칙 Cypher 4개(CYCLE·FAN_OUT·FAN_IN·GATHER_SCATTER) → aml.alerts model=rules (ADR 0016).
      --check 평가 기간 간선 수만, --sample 계좌 1만 개로 규칙별 시간·적중 수(쓰지 않음)
 gnn-stop GNN을 멈출 에폭을 학습 기간 안의 검증 계좌로 센다(ADR 0023). --check/--sample/--resume.
-     seed 5개 × 200에폭의 검증 AP 곡선 → data/gnn/stop.json. Neo4j·경보 표는 건드리지 않는다.
+     seed 5개 × 1,000에폭의 검증 AP 곡선 → data/gnn/stop.json. Neo4j·경보 표는 건드리지 않는다.
 tune XGBoost 설정값을 학습 기간 안의 검증 구간에서 고른다(ADR 0021). --check/--sample/--resume.
      고른 값은 data/detect/params.json, `xgb --tuned`가 읽어 model 이름에 _tuned를 붙여 쓴다.
 tiers aml.alerts의 tier를 코드 상수 경계(detect/tiers.py BOUNDS)로 채운다(ADR 0011).
@@ -438,18 +438,18 @@ def gnn_stop_cmd(check_only: Check = False, sample: Sample = False, resume: Resu
         "세탁 계좌(학습 / 검증)": f"{int((y & fit).sum()):,} / {int((y & valid).sum()):,}",
         "라벨 0 계좌(학습 / 검증)": f"{int((~y & fit).sum()):,} / {int((~y & valid).sum()):,}",
         "손실에서 뺀 계좌(평가 기간 세탁)": int((~g.train_mask).sum()),
-        "seed / 에폭": f"{len(stop.SEEDS)} / {gnn.EPOCHS}",
+        "seed / 에폭": f"{len(stop.SEEDS)} / {stop.MAX_EPOCHS}",
         "끝난 seed(체크포인트)": len(stop.load()),
     }
     console.print(_table("사전 점검", info))
     if check_only:
         return console.print("[green]OK[/]")
-    seeds, epochs = (stop.SEEDS[:1], 5) if sample else (stop.SEEDS, gnn.EPOCHS)
+    seeds, epochs = (stop.SEEDS[:1], 5) if sample else (stop.SEEDS, stop.MAX_EPOCHS)
     curves = _stop_curves(stop, g, valid, (seeds, epochs), sample, resume)
     seconds = time.time() - t0
     _stop_curve_table(stop, curves, f"{seconds:,.1f}s{', 표본' if sample else ''}")
     if sample:
-        est = seconds * gnn.EPOCHS / epochs * len(stop.SEEDS) / 60
+        est = seconds * stop.MAX_EPOCHS / epochs * len(stop.SEEDS) / 60
         return console.print(
             f"[green]통과[/] 전체 예상 약 {est:,.0f}분(최대). 본 실행: make gnn-stop"
         )
@@ -503,14 +503,9 @@ def _stop_finish(stop, curves: list[dict], epochs: int) -> None:
     stop.CHOSEN.write_text(json.dumps(s))
     if s["keep"]:
         console.print("지금 규칙의 검증 AP가 같거나 높다 → 멈추는 규칙 유지(ADR 0023 5항)")
-    elif s["at_cap"]:
-        console.print(
-            f"가장 좋은 에폭이 상한({epochs}) → 상한이 낮다. 채점하지 않는다(ADR 0023 5항)"
-        )
     else:
-        console.print(
-            f"{s['epochs']}에폭 고정이 후보. 다음은 평가 기간 채점(ADR 0023 6항, 별도 PR)"
-        )
+        cap = "(상한. 더 늘리지 않는다, ADR 0023 덧붙임) " if s["at_cap"] else ""
+        console.print(f"{s['epochs']}에폭 고정이 후보 {cap}→ 평가 기간 채점(ADR 0023 6항)")
     ok = len(curves) == len(stop.SEEDS) and all(len(c["ap"]) == epochs for c in curves)
     console.print("[green]통과[/]" if ok else "[red]미달[/]")
     raise typer.Exit(0 if ok else 1)
