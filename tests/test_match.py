@@ -91,7 +91,7 @@ def test_coincidence_rate_counts_every_pair_and_floors_at_one():
     left, right = [rec(1, "Kim Min"), rec(2, "Kim Min")], [rec(3, "Min Kim"), rec(4, "Kim Min")]
     us = model.name_u(left, right)
     assert us[0] == 0.5 and us[1] == 0.5  # 완전 일치 2/4, 정렬만 일치 2/4
-    assert us[2:5] == (0.25, 0.25, 0.25) and abs(sum(us) - 1) < 1e-12  # 측정 0번 → 한 쌍 바닥, 합 1
+    assert us[2:4] == (0.25, 0.25) and abs(sum(us) - 1) < 1e-12  # 측정 0번 → 한 쌍 바닥, 합 1
     sim = model.similarity_u(
         [rec(1, "Viktor Petrob"), rec(2, "Hotel Oasis")], [rec(3, "Viktor Petrov"), rec(4, "Zzz")]
     )
@@ -113,6 +113,8 @@ def test_splink_toy_end_to_end_scores_exact_names_highest(tmp_path):
         variant = plant.VARIANTS[i % 3]
         new = plant.MUTATE[variant](sanction_names[i], rng)
         customers[i] = prep.record(f"c{i}", f"c{i}", new, "1970-01-01", "KR")
+    sanction_names[399] = "Guillaume Pirotte"  # 이름만 같고 성이 다른 남남(덧붙임 4)
+    customers[299] = prep.record("c299", "c299", "Guillaume Schmitt", "1970-01-01", "KR")
     sanctions = [
         prep.record(f"s{i}|1", f"s{i}", n, "1962", "ru") for i, n in enumerate(sanction_names)
     ]
@@ -127,6 +129,7 @@ def test_splink_toy_end_to_end_scores_exact_names_highest(tmp_path):
     assert name_m == list(model.NAME_M)  # EM이 이름 m을 덮어쓰지 않는다
     df = model.predict(m, min_probability=0.0)
     rows = {(r["unique_id_l"], r["entity_id_r"]): r for r in df.to_dict("records")}
+    assert model.explain(rows[("c299", "s399")]).startswith("이름 다름 ")  # 유사도 0.9대는 다름
     for i in range(30):
         r = rows.get((f"c{i}", f"s{i}"))
         if plant.VARIANTS[i % 3] == "typo":  # 글자 하나 바뀐 이름은 편집 거리 1로 잡힌다
