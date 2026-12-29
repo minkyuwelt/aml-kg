@@ -12,6 +12,7 @@ import pyarrow.compute as pc
 
 from aml_kg import lake
 from aml_kg.eval.hit_rate import laundering_days
+from aml_kg.eval.split import Split, split
 
 TX_COLUMNS = ("tx_id", "ts", "from_bank", "from_account", "to_bank", "to_account")
 
@@ -20,6 +21,12 @@ def laundering_keys() -> pa.Table:
     """세탁 거래의 (pattern_id, account, day) 행. 창고에서 읽는다."""
     labels = lake.read("eval", "tx_labels")
     return laundering_days(labels, lake.read("aml", "transactions", TX_COLUMNS))
+
+
+def eval_split() -> Split:
+    """시간 분할과 사건별 평가 포함 여부(주 표 채점용). 창고에서 읽는다."""
+    tx = lake.read("aml", "transactions", ("tx_id", "ts"))
+    return split(lake.read("eval", "tx_labels"), lake.read("eval", "patterns"), tx)
 
 
 def attach(keys: pa.Table, laundering: pa.Table) -> np.ndarray:
