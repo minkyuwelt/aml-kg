@@ -79,7 +79,7 @@ def test_green_if_missing_one_event_moves_up():
 
 
 def test_floor_and_counted_margin_match_hand_count():
-    # 보정 사건별 최고: 사건 2 = 0.5, 사건 1 = 0.9 → 0.5가 없었다면 경계는 0.9, 0.5는 그보다 44% 아래
+    # 보정 사건별 최고: 사건 2 = 0.5, 사건 1 = 0.9 → 0.5가 없었다면 경계는 0.9, 0.5는 44% 아래
     assert tiers.floor(alerts(), laundering()) == [(2, 0.5), (1, 0.9)]
     assert tiers.counted_margin(alerts(), laundering()) == pytest.approx(1 - 0.5 / 0.9)
 
