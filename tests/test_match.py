@@ -3,6 +3,7 @@
 import random
 import string
 
+import pyarrow as pa
 import pytest
 
 from aml_kg.match import FUZZ_MIN, MATCH_PROB, evaluate, fuzzy, prep
@@ -96,6 +97,44 @@ def test_coincidence_rate_counts_every_pair_and_floors_at_one():
         [rec(1, "Viktor Petrob"), rec(2, "Hotel Oasis")], [rec(3, "Viktor Petrov"), rec(4, "Zzz")]
     )
     assert sim[0] == 1 / 4  # 편집 거리 1 쌍 하나(Petrob↔Petrov), 나머지는 바닥
+
+
+def test_train_pairs_never_overlap_eval_sample():
+    row = {
+        "left_schema": "Person", "right_schema": "Person", "judgement": "positive",
+        "left_caption": "A B", "right_caption": "A B", "left_names": [], "right_names": [],
+        "left_birth_date": None, "left_nationality": None,
+        "right_birth_date": None, "right_nationality": None,
+    }  # fmt: skip
+    table = pa.Table.from_pylist([{**row, "pair_id": i} for i in range(50)])
+    held = {p.pair_id for p in evaluate.sample_pairs(table, n=20)}
+    train = {p.pair_id for p in evaluate.train_pairs(table, n=25, eval_n=20)}
+    assert len(held) == 20 and len(train) == 25 and not held & train
+    assert len(evaluate.train_pairs(table, n=99, eval_n=20)) == 30  # 남은 것이 전부
+
+
+def test_learn_m_counts_levels_in_positive_pairs(tmp_path):
+    pytest.importorskip("splink")
+    from aml_kg.match import model
+
+    def pair(i, a, b, birth_l="1970-01-01", birth_r="1970-05-05", nat_r="KR"):
+        left = {**prep.record(f"{i}|L", "L", a, birth_l, "KR"), "pair_id": i}
+        return left, {**prep.record(f"{i}|R", "R", b, birth_r, nat_r), "pair_id": i}
+
+    made = [
+        pair(1, "Viktor Petrov", "Viktor Petrov"),  # 완전 일치
+        pair(2, "Viktor Petrov", "Petrov Viktor"),  # 순서만 다름
+        pair(3, "Viktor Petrov", "Viktor Petrob", nat_r="RU"),  # 글자 하나
+        pair(4, "Viktor Petrov", "Hotel Oasis", birth_r=None),  # 다름, 생년 미상
+        pair(5, "Viktor Petrov", "Viktor Petrov", "1980-01-01", "1990"),  # 음성 쌍: 세지 않는다
+    ]
+    left, right = [m[0] for m in made], [m[1] for m in made]
+    learned = model.learn_m(model.train(left, right), left, right, {1, 2, 3, 4})
+    assert learned.name == (2 / 9, 2 / 9, 2 / 9, 1 / 9, 2 / 9)  # 수준 5개에 +1씩, 쌍 4
+    assert learned.birth == 4 / 5 and learned.nat == 4 / 6  # (3+1)/(3+2), (3+1)/(4+2)
+    assert model.load_m(model.save_m(learned, tmp_path / "m.json")) == learned
+    m = model.train(left, right, learned)
+    assert model.predict(m, min_probability=0.0) is not None
 
 
 def test_splink_toy_end_to_end_scores_exact_names_highest(tmp_path):
