@@ -9,7 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 from test_detect_gnn import toy  # noqa: E402
 
-from aml_kg.detect import gnn, stop_eval  # noqa: E402
+from aml_kg.detect import gnn, stop_eval, tiers  # noqa: E402
 from aml_kg.detect.data import GNN_COLUMNS, Matrix  # noqa: E402
 from aml_kg.eval.split import Split  # noqa: E402
 
@@ -73,10 +73,10 @@ def test_embed_fixed_is_reproducible_per_seed():
 
 def test_score_matches_hand_count():
     # 예산 2건(세탁 1 × 2배): 상위 0.9(1:A)·0.8(1:D) → 사건 1·3 적중, 사건 2(0.3)는 놓침
-    # GREEN = 보정 사건 최고 점수의 최솟값 0.3 × 0.9 = 0.27 → 그 아래는 1:C(0.1)·1:E(0.2), 🟢 2/5
+    # GREEN = 보정 사건 최고 점수의 최솟값 0.3 × (1 - MARGIN) → 그 아래는 1:C(0.1)·1:E(0.2), 🟢 2/5
     r = stop_eval.score(alerts([0.9, 0.3, 0.1, 0.8, 0.2]), exam([0.0] * 5))
     assert (r["hit"], r["events"], r["missed"]) == (2, 3, 0)
-    assert r["green"] == 2 / 5 and r["green_bound"] == pytest.approx(0.27)
+    assert r["green"] == 2 / 5 and r["green_bound"] == pytest.approx(0.3 * (1 - tiers.MARGIN))
 
 
 def test_score_judges_green_by_the_higher_of_two_models():

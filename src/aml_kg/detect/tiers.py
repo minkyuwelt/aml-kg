@@ -18,17 +18,20 @@ from aml_kg.eval.split import CHECK_START, EVAL_START
 
 # model → (GREEN, RED). `tiers --fit` 출력을 옮겨 적는다. 실측: docs/runs/2026-12-11-tiers-mac.md
 BOUNDS: dict[str, tuple[float, float]] = {
-    "xgb_graph": (0.1934, 0.9532),  # 기준선 🟢 57.3%
+    "xgb_graph": (0.1719, 0.9532),  # 기준선. 여유 0.10일 때는 0.1934(🟢 57.3%)
     "xgb_tabular": (0.0939, 0.9598),  # 확인 기간 놓침 2건 → `tiers`가 green을 yellow로 바꿔 쓴다
     "xgb_garg": (0.1187, 0.9556),  # 🟢 52.9%, 사건 335가 GREEN을 끌어내림(ADR 0012). 기본 모델 아님
-    # 기본 모델(GNN 382에폭 고정, ADR 0023). GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022, 76.1%)
-    # 실측: docs/runs/2026-12-29-gnn-stop-eval-mac.md. 옛 가중치(113에폭)는 RED 0.9615였다
-    "xgb_gnn": (0.4313, 0.9674),
+    # 기본 모델(GNN 382에폭 고정, ADR 0023). GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022)
+    # 실측: docs/runs/2026-12-29-green-margin-mac.md. 여유 0.10일 때는 0.4313(🟢 76.1%)
+    "xgb_gnn": (0.3834, 0.9674),
 }
 # model → 🟢를 함께 판단하는 모델. 둘 다 GREEN 아래여야 green(ADR 0022)
 SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}
 KEY = ["account", "alert_date"]
-MARGIN = 0.10  # GREEN = 보정 기간 사건별 최고 점수의 최솟값 × (1 - MARGIN)
+# GREEN = 보정 기간 사건별 최고 점수의 최솟값 × (1 - MARGIN)
+# 센 값: 최저 사건(335, 0.4792)이 둘째(367, 0.5955)보다 19.5% 낮았다 → 올림 0.20(ADR 0024,
+# docs/runs/2026-12-29-green-margin-mac.md). 처음 넣은 값은 0.10
+MARGIN = 0.20
 REVIEW_ONE_IN = 20  # green 20건에 1건(5%) 재검토
 MIN_EVENTS = 10  # 보정·확인 기간 각각 세탁 사건이 이보다 적으면 경계를 믿지 않는다
 TIERS = ("green", "yellow", "red")
