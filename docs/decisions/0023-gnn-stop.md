@@ -1,5 +1,5 @@
 # 0023. GNN을 멈출 에폭을 학습 기간 안의 검증 계좌로 센다
-2026-12-29 · 제안(1단계 끝: 382에폭이 후보. 2단계 채점 대기, 아래 덧붙임 2) · 참고 ADR 0013·0021·0022
+2026-12-29 · 채택(6항 통과, 아래 덧붙임 3. 본 학습 교체는 별도 PR) · 참고 ADR 0013·0021·0022
 
 ## 상황
 GNN(`detect/gnn.py`)은 학습 손실이 5번(PATIENCE) 연속 안 줄면 멈추고 손실이 가장 낮던 상태를 쓴다. 문제는 둘이다.
@@ -76,3 +76,10 @@ GNN(`detect/gnn.py`)은 학습 손실이 5번(PATIENCE) 연속 안 줄면 멈추
   그대로 남는다. 후보(seed 0)의 가중치는 `data/gnn/stop/seed0.pt`, 경보는 `aml.alerts`의 `xgb_gnn_stop`에만 쓴다.
 - 본 학습의 상한·규칙(`gnn.EPOCHS`, `PATIENCE`)과 기본 모델 교체는 채택 판정 뒤 별도 PR이다.
 확인: `make gnn-stop-eval-check` → `make gnn-stop-eval-sample` → `make gnn-stop-eval`. 테스트 `tests/test_detect_stop_eval.py`.
+
+## 덧붙임 3 (2026-12-29): 6항 채점 통과 → 채택
+`docs/runs/2026-12-29-gnn-stop-eval-mac.md`. 후보(382에폭 고정, seed 0)는 적중 102/113, 🟢 76.2%, 확인 기간 놓침 0으로
+지금(93/113, 76.1%)보다 둘 다 같거나 높고 적중이 더 크다. 적중 차이 9건은 3건을 넘는다. seed 0~4의 범위는 적중 93~102
+(평균 98.4), 🟢 76.2~76.6%로 다섯 모두 지금 이상이다. 후보 seed 0이 범위의 맨 위라는 점은 한계로 적는다.
+남은 일(별도 PR): `gnn.fit`을 382에폭 고정으로 바꾸고 `make gnn` → `make detect-xgb G=--gnn` → `make tiers-fit` → `make tiers`로
+기본 모델을 다시 만든다.
