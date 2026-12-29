@@ -84,12 +84,17 @@ def make_graph(
     return Graph(ids, standardize(x), *map(torch.from_numpy, (edges, y, keep)))
 
 
+def loss_for(g: Graph) -> torch.nn.Module:
+    """양성이 드물어 pos_weight = 음성/양성(손실에 넣는 노드 기준)."""
+    pos = g.y[g.train_mask].sum().clamp(min=1)
+    return torch.nn.BCEWithLogitsLoss(pos_weight=(g.train_mask.sum() - pos) / pos)
+
+
 def train(g: Graph, epochs: int = EPOCHS, on_epoch=None) -> tuple[Sage, list[float]]:
-    """체크포인트 없는 전체 배치 학습(테스트·표본용). 양성이 드물어 pos_weight = 음성/양성."""
+    """체크포인트 없는 전체 배치 학습(테스트·표본용)."""
     model = Sage(g.x.shape[1])
     opt = torch.optim.Adam(model.parameters(), lr=LR)
-    pos = g.y[g.train_mask].sum().clamp(min=1)
-    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=(g.train_mask.sum() - pos) / pos)
+    loss_fn = loss_for(g)
     losses = []
     for epoch in range(epochs):
         losses.append(_step(model, opt, loss_fn, g))
@@ -159,8 +164,7 @@ def fit(g: Graph, resume: bool, on_epoch=None) -> tuple[Sage, int]:
         state = json.loads((CHECKPOINT_DIR / "state.json").read_text())
         model.load_state_dict(torch.load(CHECKPOINT_DIR / "last.pt"))
     opt = torch.optim.Adam(model.parameters(), lr=LR)
-    pos = g.y[g.train_mask].sum().clamp(min=1)
-    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=(g.train_mask.sum() - pos) / pos)
+    loss_fn = loss_for(g)
     for epoch in range(state["epoch"], EPOCHS):
         loss = _step(model, opt, loss_fn, g)
         state["bad"] = 0 if loss < state["best"] else state["bad"] + 1

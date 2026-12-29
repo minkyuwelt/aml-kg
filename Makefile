@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb detect-tune-check detect-tune-sample detect-tune tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules match-check match-sample match match-learn match-learned match-eval agent-check agent-cypher agent-draft agent-metrics
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb detect-tune-check detect-tune-sample detect-tune tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn gnn-stop-check gnn-stop-sample gnn-stop rules-check rules-sample rules match-check match-sample match match-learn match-learned match-eval agent-check agent-cypher agent-draft agent-metrics
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -190,6 +190,15 @@ gnn-sample: ## GNN 표본: 계좌 1만 개 부분 그래프 1에폭 시간으로
 
 gnn: ## GNN 본 실행 → Neo4j Account.gnn_* 33열 (ADR 0013). 끊기면 make gnn R=--resume
 	$(GNN_RUN) $(R)
+
+gnn-stop-check: ## GNN 멈출 에폭 세기 사전 점검: 검증 시작 날짜, 학습/검증 세탁 계좌 수 (쓰지 않음, ADR 0023)
+	$(GNN_RUN)-stop --check
+
+gnn-stop-sample: ## 멈출 에폭 세기 표본: seed 1개·5에폭으로 끝까지, 전체 예상 시간
+	$(GNN_RUN)-stop --sample
+
+gnn-stop: ## seed 5개 × 200에폭 검증 AP 곡선 → data/gnn/stop.json (Neo4j·경보 표는 그대로). 끊기면 R=--resume
+	$(GNN_RUN)-stop $(R)
 
 rules-check: ## 규칙 Cypher 사전 점검: 평가 기간 간선 수 (쓰지 않음). stream + graph
 	uv run --extra ml --extra graph aml-detect rules --check
