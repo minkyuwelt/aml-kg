@@ -12,6 +12,7 @@ tune XGBoost 설정값을 학습 기간 안의 검증 구간에서 고른다(ADR
      고른 값은 data/detect/params.json, `xgb --tuned`가 읽어 model 이름에 _tuned를 붙여 쓴다.
 tiers aml.alerts의 tier를 코드 상수 경계(detect/tiers.py BOUNDS)로 채운다(ADR 0011).
      --fit     보정 기간에서 경계값을 계산해 출력만(BOUNDS에 옮겨 적는 값). 쓰지 않음
+     기본 모델의 🟢는 기준선(xgb_graph)과 둘 다 GREEN 아래일 때만(tiers.SECOND, ADR 0022)
 """
 
 import json
@@ -221,8 +222,10 @@ def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
     with console.status("경보·라벨 읽는 중"):
         alerts = _alerts_of(model)
         laundering = labels.laundering_keys()
+    second = tiers.SECOND.get(model)
+    judge = tiers.judged(alerts, _alerts_of(second)) if second else alerts
     budget = labels.count_between(laundering, EVAL_START.date(), CHECK_START.date())
-    bounds = tiers.fit(alerts, laundering, budget) if fit else tiers.BOUNDS.get(model)
+    bounds = tiers.fit(alerts, laundering, budget, judge) if fit else tiers.BOUNDS.get(model)
     if bounds is None:
         raise SystemExit(
             f"BOUNDS에 '{model}'이 없다. `aml-detect tiers --fit --model {model}` 뒤 적는다"
@@ -230,7 +233,8 @@ def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
     n_calib = tiers.events_between(laundering, EVAL_START.date(), CHECK_START.date())
     n_check = tiers.events_between(laundering, CHECK_START.date())
     info = {
-        "모델": model, "경보(보정 / 확인)": _calib_check(alerts),
+        "모델": model, "🟢 판단": f"{model}·{second} 중 높은 점수" if second else "자기 점수",
+        "경보(보정 / 확인)": _calib_check(alerts),
         "세탁 사건(보정 / 확인)": f"{n_calib:,} / {n_check:,}",
         "보정 기간 예산(라벨 1 거래 × 1)": budget,
         "GREEN / RED": f"{bounds[0]:.4f} / {bounds[1]:.4f}{' (BOUNDS에 적을 값)' if fit else ''}",
@@ -239,7 +243,7 @@ def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
     tiered = alerts.set_column(
         alerts.schema.get_field_index("tier"),
         "tier",
-        tiers.assign(alerts["score"].to_numpy(), bounds),
+        tiers.assign(alerts["score"].to_numpy(), bounds, judge["score"].to_numpy()),
     )
     counts = tiers.summary(tiered)
     missed = tiers.missed_events(tiered, laundering)
@@ -252,7 +256,7 @@ def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
     if fit:
         rows["참고: 놓침 1 / 2건 허용 시 GREEN(🟢 비율)"] = " / ".join(
             f"{g:.3f} ({s:.0%})"
-            for g, s in (tiers.green_if_missing(alerts, laundering, k) for k in (1, 2))
+            for g, s in (tiers.green_if_missing(judge, laundering, k) for k in (1, 2))
         )
     elif missed:
         rows["aml.alerts (green → yellow)"] = xgb.publish(tiers.without_green(tiered), model)

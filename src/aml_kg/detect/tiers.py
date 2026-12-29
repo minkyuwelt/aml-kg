@@ -4,6 +4,7 @@
 계산해 출력하고 사람이 옮겨 적는다. 확인 기간(CHECK_START 이후) 세탁 사건 중 경보가 전부 green인
 사건이 하나라도 있으면 통과가 아니다. 데이터나 모델 출력이 BOUNDS를 바꾸는 경로는 없다(safety.md).
 green 중 REVIEW_ONE_IN건에 하나는 재검토 표본(계좌:날짜 해시, 재현 가능)으로 조사관 큐에 섞는다.
+SECOND에 있는 모델은 🟢만 두 모델 점수 중 높은 쪽으로 판단한다(ADR 0022). 🔴·순위는 자기 점수.
 """
 
 import hashlib
@@ -20,8 +21,12 @@ BOUNDS: dict[str, tuple[float, float]] = {
     "xgb_graph": (0.1934, 0.9532),  # 기준선 🟢 57.3%
     "xgb_tabular": (0.0939, 0.9598),  # 확인 기간 놓침 2건 → `tiers`가 green을 yellow로 바꿔 쓴다
     "xgb_garg": (0.1187, 0.9556),  # 🟢 52.9%, 사건 335가 GREEN을 끌어내림(ADR 0012). 기본 모델 아님
-    "xgb_gnn": (0.0385, 0.9615),  # 기본 모델. 🟢 58.0%·적중 93, 335가 바닥 0.043(ADR 0013)
+    # 기본 모델. GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022, 🟢 76.1%). 혼자면 0.0385(58.0%)
+    "xgb_gnn": (0.4313, 0.9615),
 }
+# model → 🟢를 함께 판단하는 모델. 둘 다 GREEN 아래여야 green(ADR 0022)
+SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}
+KEY = ["account", "alert_date"]
 MARGIN = 0.10  # GREEN = 보정 기간 사건별 최고 점수의 최솟값 × (1 - MARGIN)
 REVIEW_ONE_IN = 20  # green 20건에 1건(5%) 재검토
 MIN_EVENTS = 10  # 보정·확인 기간 각각 세탁 사건이 이보다 적으면 경계를 믿지 않는다
@@ -48,10 +53,27 @@ def event_best(alerts: pa.Table, days: pa.Table) -> dict[int, float]:
     return dict(zip(best["pattern_id"].to_pylist(), best["score_max"].to_pylist(), strict=True))
 
 
-def fit(alerts: pa.Table, days: pa.Table, budget: int) -> tuple[float, float]:
-    """보정 기간의 (GREEN, RED). GREEN = 사건별 최고 점수 최솟값 × (1 - MARGIN), RED = 예산 등수."""
+def judged(alerts: pa.Table, second: pa.Table) -> pa.Table:
+    """🟢 판단용 표: score를 두 모델 점수 중 높은 쪽으로 바꾼다. 행 순서는 alerts 그대로."""
+    other = second.select([*KEY, "score"]).rename_columns([*KEY, "other"])
+    mine = alerts.select([*KEY, "score"]).append_column("i", pa.array(np.arange(alerts.num_rows)))
+    both = mine.join(other, KEY).sort_by("i")
+    if both.num_rows != alerts.num_rows or both["other"].null_count:
+        raise SystemExit("두 모델의 (계좌, 날짜)가 다르다. 둘 다 make detect-xgb로 다시 쓴다")
+    top = pc.max_element_wise(both["score"], both["other"])
+    return alerts.set_column(alerts.schema.get_field_index("score"), "score", top)
+
+
+def fit(
+    alerts: pa.Table, days: pa.Table, budget: int, judge: pa.Table | None = None
+) -> tuple[float, float]:
+    """보정 기간의 (GREEN, RED). GREEN = 사건별 최고 점수 최솟값 × (1 - MARGIN), RED = 예산 등수.
+
+    judge(🟢 판단용 표)를 주면 GREEN만 그 점수로 정한다.
+    """
     calib = between(alerts, EVAL_START.date(), CHECK_START.date())
-    best = event_best(calib, days)
+    seen = calib if judge is None else between(judge, EVAL_START.date(), CHECK_START.date())
+    best = event_best(seen, days)
     if not best:
         raise SystemExit("보정 기간에 경보가 붙은 세탁 사건이 없다")
     green = min(best.values()) * (1 - MARGIN)
@@ -69,10 +91,13 @@ def green_if_missing(alerts: pa.Table, days: pa.Table, allow: int) -> tuple[floa
     return green, share
 
 
-def assign(scores: np.ndarray, bounds: tuple[float, float]) -> pa.Array:
-    """점수 → 'green' / 'yellow' / 'red'."""
+def assign(
+    scores: np.ndarray, bounds: tuple[float, float], judge: np.ndarray | None = None
+) -> pa.Array:
+    """점수 → 'green' / 'yellow' / 'red'. judge를 주면 green만 그 점수로 가른다."""
     green, red = bounds
-    idx = np.where(scores < green, 0, np.where(scores >= red, 2, 1))
+    low = (scores if judge is None else judge) < green
+    idx = np.where(low, 0, np.where(scores >= red, 2, 1))
     return pa.array(np.array(TIERS)[idx], pa.string())
 
 

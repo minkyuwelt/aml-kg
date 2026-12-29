@@ -4,6 +4,7 @@ from datetime import date
 
 import numpy as np
 import pyarrow as pa
+import pytest
 
 from aml_kg.detect import labels, tiers
 
@@ -98,6 +99,39 @@ def test_without_green_turns_green_into_yellow_only():
     a = alerts()
     tiered = a.set_column(4, "tier", tiers.assign(a["score"].to_numpy(), (0.45, 0.9)))
     assert tiers.without_green(tiered)["tier"].to_pylist() == ["red"] + ["yellow"] * 6
+
+
+def second() -> pa.Table:
+    # 행 순서를 뒤집어 둔다(judged는 alerts 순서를 지켜야 한다). 1:B만 더 높게(0.8) 본다
+    a = alerts()
+    score = [0.1, 0.8, 0.1, 0.01, 0.1, 0.05, 0.01]
+    return a.set_column(3, "score", pa.array(score)).take(list(range(6, -1, -1)))
+
+
+def test_judged_takes_higher_score_and_keeps_row_order():
+    j = tiers.judged(alerts(), second())
+    assert j["account"].to_pylist() == alerts()["account"].to_pylist()
+    assert j["score"].to_pylist() == [0.9, 0.8, 0.2, 0.05, 0.7, 0.1, 0.03]
+
+
+def test_fit_with_judge_moves_green_only():
+    a = alerts()
+    green, red = tiers.fit(a, laundering(), budget=1, judge=tiers.judged(a, second()))
+    assert green == 0.8 * (1 - tiers.MARGIN)  # 사건 2의 최고가 0.5 → 0.8
+    assert red == 0.9  # RED는 자기 점수 그대로
+
+
+def test_assign_with_judge_needs_both_low_for_green():
+    a = alerts()
+    judge = tiers.judged(a, second())["score"].to_numpy()
+    tier = tiers.assign(a["score"].to_numpy(), (0.6, 0.9), judge).to_pylist()
+    # 1:B는 자기 점수 0.5 < 0.6이지만 다른 모델이 0.8이라 green이 아니다
+    assert tier == ["red", "yellow", "green", "green", "yellow", "green", "green"]
+
+
+def test_judged_fails_when_second_model_lacks_rows():
+    with pytest.raises(SystemExit):
+        tiers.judged(alerts(), second().slice(0, 5))
 
 
 def test_bounds_are_ordered_constants():
