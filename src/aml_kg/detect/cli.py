@@ -262,6 +262,7 @@ def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
             f"{g:.3f} ({s:.0%})"
             for g, s in (tiers.green_if_missing(judge, laundering, k) for k in (1, 2))
         )
+        rows.update(_counted_margin_rows(judge, laundering))
     elif missed:
         rows["aml.alerts (green → yellow)"] = xgb.publish(tiers.without_green(tiered), model)
     else:
@@ -277,6 +278,25 @@ def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
             "[green]통과[/]" if not missed else "[red]미달: 🟢를 켤 수 없다. green은 yellow로[/]"
         )
     raise typer.Exit(0 if enough and not missed else 1)
+
+
+def _counted_margin_rows(judge, laundering) -> dict:
+    """미리 보기(ADR 0024): 보정 기간 바닥 사건과, 여유를 센 값으로 바꾸면 GREEN·🟢가 얼마인지."""
+    bottom = tiers.floor(judge, laundering)
+    margin = tiers.counted_margin(judge, laundering)
+    green = bottom[0][1] * (1 - margin)
+    share = float(pc.mean(pc.less(judge["score"], green)).as_py() or 0.0)
+    tiered = judge.set_column(
+        judge.schema.get_field_index("tier"),
+        "tier",
+        tiers.assign(judge["score"].to_numpy(), (green, 2.0)),
+    )
+    missed = tiers.missed_events(tiered, laundering)
+    return {
+        "보정 기간 바닥 사건 3개(번호 점수)": ", ".join(f"{i} {v:.4f}" for i, v in bottom),
+        "지금 여유 / 센 여유(1 - 최저/둘째, ADR 0024)": f"{tiers.MARGIN:.3f} / {margin:.3f}",
+        "센 여유로 GREEN(🟢 비율) / 확인 기간 놓침": f"{green:.4f} ({share:.1%}) / {len(missed)}개",
+    }
 
 
 def _alerts_of(model: str):

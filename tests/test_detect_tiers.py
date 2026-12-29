@@ -78,6 +78,12 @@ def test_green_if_missing_one_event_moves_up():
     assert g0 < g1 == 0.9 * (1 - tiers.MARGIN) and 0 < share < 1
 
 
+def test_floor_and_counted_margin_match_hand_count():
+    # 보정 사건별 최고: 사건 2 = 0.5, 사건 1 = 0.9 → 0.5가 없었다면 경계는 0.9, 0.5는 그보다 44% 아래
+    assert tiers.floor(alerts(), laundering()) == [(2, 0.5), (1, 0.9)]
+    assert tiers.counted_margin(alerts(), laundering()) == pytest.approx(1 - 0.5 / 0.9)
+
+
 def test_review_sample_is_deterministic_and_about_one_in_twenty():
     picks = [tiers.is_review_sample(f"1:{i}", date(2022, 9, 8)) for i in range(4000)]
     assert picks == [tiers.is_review_sample(f"1:{i}", date(2022, 9, 8)) for i in range(4000)]
