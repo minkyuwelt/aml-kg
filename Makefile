@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules match-check match-sample match match-learn match-learned match-eval agent-check agent-cypher agent-draft agent-metrics
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb detect-tune-check detect-tune-sample detect-tune tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules match-check match-sample match match-learn match-learned match-eval agent-check agent-cypher agent-draft agent-metrics
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -161,6 +161,15 @@ detect-sample: ## XGBoost 표본: 앞 10만 행으로 학습·점수까지, aler
 
 detect-xgb: ## XGBoost 본 실행 → aml.alerts. 기준선 xgb_graph, 기본 모델은 G=--gnn(xgb_gnn). 10열만: G=--no-graph, GARG: G=--garg
 	uv run --extra ml --extra graph aml-detect xgb $(G)
+
+detect-tune-check: ## XGBoost 설정 고르기 사전 점검: 검증 시작 날짜 후보별 사건 수·예산 (쓰지 않음, ADR 0021)
+	uv run --extra ml --extra graph aml-detect tune --check
+
+detect-tune-sample: ## 설정 고르기 표본: 학습 행 10분의 1·설정 3개로 끝까지, 전체 예상 시간
+	uv run --extra ml --extra graph aml-detect tune --sample
+
+detect-tune: ## 설정 격자 12개 + 지금 설정을 검증 구간에서 비교 → data/detect/params.json. 끊기면 R=--resume
+	uv run --extra ml --extra graph aml-detect tune $(R)
 
 garg-check: ## GARG 사전 점검: 거래 쌍·허브 제거 수·허브에 닿는 세탁 사건·체크포인트 (쓰지 않음). stream + graph
 	uv run --extra ml --extra graph aml-detect garg --check

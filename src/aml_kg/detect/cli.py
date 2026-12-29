@@ -8,6 +8,8 @@ gnn  GraphSAGE 임베딩 32열 + 계좌 점수 → Neo4j Account.gnn_* (ADR 0013
      --sample  앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
 rules 규칙 Cypher 4개(CYCLE·FAN_OUT·FAN_IN·GATHER_SCATTER) → aml.alerts model=rules (ADR 0016).
      --check 평가 기간 간선 수만, --sample 계좌 1만 개로 규칙별 시간·적중 수(쓰지 않음)
+tune XGBoost 설정값을 학습 기간 안의 검증 구간에서 고른다(ADR 0021). --check/--sample/--resume.
+     고른 값은 data/detect/params.json, `xgb --tuned`가 읽어 model 이름에 _tuned를 붙여 쓴다.
 tiers aml.alerts의 tier를 코드 상수 경계(detect/tiers.py BOUNDS)로 채운다(ADR 0011).
      --fit     보정 기간에서 경계값을 계산해 출력만(BOUNDS에 옮겨 적는 값). 쓰지 않음
 """
@@ -16,6 +18,7 @@ import json
 import time
 from typing import Annotated
 
+import pyarrow as pa
 import pyarrow.compute as pc
 import typer
 from rich.console import Console
@@ -23,8 +26,8 @@ from rich.progress import Progress
 from rich.table import Table
 
 from aml_kg import lake
-from aml_kg.detect import data, garg, labels, rules, tiers, xgb
-from aml_kg.eval.split import CHECK_START, DEFAULT_MODEL, EVAL_START
+from aml_kg.detect import data, garg, labels, rules, tiers, tune, xgb
+from aml_kg.eval.split import CHECK_START, DEFAULT_MODEL, EVAL_START, MAIN_BUDGET
 from aml_kg.graph import store
 
 app = typer.Typer(add_completion=False)
@@ -38,6 +41,7 @@ Fit = Annotated[bool, typer.Option("--fit", help="보정 기간에서 경계값 
 Garg = Annotated[bool, typer.Option("--garg", help="GARG 17열 추가(xgb_garg). --graph 필요")]
 Resume = Annotated[bool, typer.Option("--resume", help="data/<명령> 체크포인트에서 이어서")]
 Gnn = Annotated[bool, typer.Option("--gnn", help="GNN 33열 추가(xgb_gnn). --graph 필요")]
+Tuned = Annotated[bool, typer.Option("--tuned", help="tune이 고른 설정으로(model 이름 + _tuned)")]
 ModelName = Annotated[str, typer.Option("--model", help="aml.alerts의 model")]
 SAMPLE_ROWS = 100_000
 
@@ -67,7 +71,7 @@ def main() -> None:
 @app.command("xgb")
 def xgb_cmd(
     check_only: Check = False, sample: Sample = False, graph: Graph = True,
-    with_garg: Garg = False, with_gnn: Gnn = False,
+    with_garg: Garg = False, with_gnn: Gnn = False, tuned: Tuned = False,
 ) -> None:  # fmt: skip
     """XGBoost로 평가 기간 (계좌, 날짜) 점수를 매겨 aml.alerts에 쓴다. make features 뒤에."""
     t0 = time.time()
@@ -83,7 +87,8 @@ def xgb_cmd(
         else "xgb_graph"
         if graph
         else "xgb_tabular"
-    )
+    ) + ("_tuned" if tuned else "")
+    params = tune.load_params() if tuned else None
     with console.status("특징 표·라벨 읽는 중"):
         m = data.load(graph, SAMPLE_ROWS if sample else 0, with_garg, with_gnn)
         laundering = labels.laundering_keys()
@@ -92,14 +97,14 @@ def xgb_cmd(
     info = {
         "모델": name, "행(학습 / 평가)": f"{(~is_eval).sum():,} / {is_eval.sum():,}",
         "라벨 1(학습 / 평가)": f"{int(y[~is_eval].sum()):,} / {int(y[is_eval].sum()):,}",
-        "특징 열": len(m.columns),
+        "특징 열": len(m.columns), "설정": json.dumps(params) if params else "기본(xgb.PARAMS)",
         "특징 표에 없는 세탁 사건": labels.unreachable_patterns(m.keys, laundering),
     }  # fmt: skip
     console.print(_table("사전 점검", info))
     if check_only:
         return console.print("[green]OK[/]")
     with console.status("학습 중"):
-        model = xgb.fit(m.x[~is_eval], y[~is_eval])
+        model = xgb.fit(m.x[~is_eval], y[~is_eval], params)
     out = xgb.alerts(model, m, name, xgb.tx_snapshot_id())
     score = out["score"].to_numpy()
     rows = {
@@ -116,6 +121,96 @@ def xgb_cmd(
     console.print("[green]통과[/]" if ok else "[red]미달[/]")
     if not sample:
         console.print(f"채점: make eval-hit A=--model={name}")
+    raise typer.Exit(0 if ok else 1)
+
+
+def _marked(title: str, cols: tuple, rows: list[tuple], chosen: int) -> Table:
+    """오른쪽 정렬 표. chosen 번째 줄 끝에 '← 선택'."""
+    t = Table(title=title)
+    for col in (*cols, ""):
+        t.add_column(col, justify="right")
+    for i, row in enumerate(rows):
+        t.add_row(*(str(v) for v in row), "← 선택" if i == chosen else "")
+    return t
+
+
+def _tune_trials(m, y, fit, valid, score_valid, sample: bool, resume: bool) -> list[dict]:
+    """격자(+지금 설정)를 돌려 설정마다 체크포인트. 표본은 학습 행 10분의 1·설정 3개."""
+    grid = [(tune.BASELINE, {})] + [(tune.label(g), g) for g in tune.GRID]
+    grid, step = (grid[:3], 10) if sample else (grid, 1)
+    path = tune.TRIALS.with_suffix(".sample.jsonl") if sample else tune.TRIALS
+    if not resume and path.exists():
+        path.unlink()
+    done = {tr["name"] for tr in tune.load_trials(path)}
+    with Progress(console=console) as bar:
+        for name, params in bar.track(grid, description="설정"):
+            if name in done:
+                continue
+            r = tune.run_trial(
+                params, (m.x[fit][::step], y[fit][::step]), (m.x[valid], y[valid]),
+                early_stop=name != tune.BASELINE,
+            )  # fmt: skip
+            tune.save_trial(
+                {"name": name, "params": params, "hit": score_valid(r.pop("score")), **r}, path
+            )
+    return tune.load_trials(path)
+
+
+@app.command("tune")
+def tune_cmd(check_only: Check = False, sample: Sample = False, resume: Resume = False) -> None:
+    """학습 기간을 앞(학습)·뒤(검증)로 나눠 설정 격자를 돌리고 가장 나은 것을 params.json에."""
+    t0 = time.time()
+    with console.status("특징 표·라벨 읽는 중"):
+        m = data.load(with_graph=True)  # 12열. GNN 열은 검증 구간 라벨로 배운 값이라 쓰지 않는다
+        laundering = labels.laundering_keys()
+        y = labels.attach(m.keys, laundering)
+    spans = tune.event_spans(laundering)
+    candidates = tune.boundaries(spans)
+    b = tune.pick_boundary(candidates)
+    day = m.keys["day"].to_numpy(zero_copy_only=False)
+    fit, valid = ~m.is_eval & (day < b.day), ~m.is_eval & (day >= b.day)
+    budget = labels.count_between(laundering, b.day, EVAL_START.date()) * MAIN_BUDGET
+    rows = [(c.day, c.fit_events, c.valid_events, c.straddling) for c in candidates]
+    title = f"검증 시작 후보(규칙: 검증 사건 {tune.MIN_VALID_EVENTS}개 이상인 가장 늦은 날)"
+    cols = ("날짜", "학습 사건", "검증 사건", "걸침")
+    console.print(_marked(title, cols, rows, candidates.index(b)))
+    info = {
+        "행(학습 / 검증)": f"{fit.sum():,} / {valid.sum():,}",
+        "라벨 1(학습 / 검증)": f"{int(y[fit].sum()):,} / {int(y[valid].sum()):,}",
+        "검증 예산(세탁 거래 × 2)": budget, "격자": len(tune.GRID), "특징 열": len(m.columns),
+        "끝난 설정(체크포인트)": len(tune.load_trials()),
+    }  # fmt: skip
+    console.print(_table("사전 점검", info))
+    if check_only:
+        return console.print("[green]OK[/]")
+    ids, keys_v = tune.valid_event_ids(spans, b.day), m.keys.filter(pa.array(valid))
+    trials = _tune_trials(
+        m, y, fit, valid, lambda s: tune.hits(s, keys_v, laundering, ids, budget), sample, resume
+    )
+    _tune_finish(trials, len(ids), sample, time.time() - t0)
+
+
+def _tune_finish(trials: list[dict], n_events: int, sample: bool, seconds: float) -> None:
+    chosen = tune.best(trials)
+    trials = sorted(trials, key=lambda x: (-x["hit"], -x["aucpr"]))
+    rows = [(tr["name"], tr["hit"], f"{tr['aucpr']:.4f}", tr["trees"]) for tr in trials]
+    title = f"검증 결과 ({seconds:,.1f}s{', 표본' if sample else ''})"
+    cols = ("설정", f"적중/{n_events}", "aucpr", "나무 수")
+    console.print(_marked(title, cols, rows, trials.index(chosen)))
+    total = len(tune.GRID) + 1
+    if sample:
+        est = seconds * 10 * total / len(trials) / 60
+        return console.print(f"전체 예상 약 {est:,.0f}분. 본 실행: make detect-tune")
+    if chosen["name"] == tune.BASELINE:
+        console.print("지금 설정보다 검증 적중이 많은 후보가 없다 → 설정 유지(params.json 안 씀)")
+    else:
+        tune.save_params(chosen)
+        console.print(f"{tune.PARAMS_PATH} ← {tune.load_params()}")
+        console.print(
+            '다음: make detect-xgb G="--gnn --tuned" → make eval-hit A=--model=xgb_gnn_tuned'
+        )
+    ok = len(trials) == total
+    console.print("[green]통과[/]" if ok else "[red]미달[/]")
     raise typer.Exit(0 if ok else 1)
 
 

@@ -20,12 +20,13 @@ PARAMS = {
 TOP_K = 3
 
 
-def fit(x: np.ndarray, y: np.ndarray) -> xgb.XGBClassifier:
-    """라벨 1이 극히 적어 scale_pos_weight = 0의 수 / 1의 수."""
+def fit(x: np.ndarray, y: np.ndarray, params: dict | None = None) -> xgb.XGBClassifier:
+    """라벨 1이 극히 적어 scale_pos_weight = 0의 수 / 1의 수. params는 PARAMS를 덮는다(ADR 0021)."""
     pos = int(y.sum())
     if pos == 0:
         raise SystemExit("학습 기간에 라벨 1이 없다")
-    model = xgb.XGBClassifier(**PARAMS, scale_pos_weight=(len(y) - pos) / pos)
+    conf = {**PARAMS, **(params or {})}
+    model = xgb.XGBClassifier(**conf, scale_pos_weight=(len(y) - pos) / pos)
     model.fit(x, y)
     return model
 

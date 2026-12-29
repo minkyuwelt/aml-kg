@@ -96,6 +96,7 @@
 31. `make rules-check` → 평가 기간 간선 수, `OK`. `make rules-sample` → 계좌 1만 개로 규칙 4개(CYCLE·FAN_OUT·FAN_IN·GATHER_SCATTER)의 건수·초. CYCLE이 몇 분을 넘기면 알려 준다. 그다음 `make rules`(CYCLE은 계좌 1만 개 구간 43개, 진행바; 끊기면 `make rules R=--resume`) → `aml.alerts` model=rules, 이어서 `make eval-hit A=--model=rules`로 패턴별 표(ADR 0016). stream + graph.
 32. `make match-check` → 고객·제재 이름 수, 정규화 예 3줄, `OK`. `make match-sample` → 고객 1만 명으로 Splink 학습·예측, 끝 검증 표에 "전체 예상(분)". 그다음 `make match` → `aml.name_matches`(쌍 수·매치 고객 수·경계 구간 수) + `data/match/model.json`, 이어서 `make match-eval`로 심은 300명 재현율·Pairs 표본 정밀도·재현율 표(rapidfuzz vs Splink, ADR 0019). stream.
 33. (ADR 0020, 가중치 학습 실험) `make match-learn` → Pairs 학습 표본 2만 쌍의 양성 쌍에서 센 m을 설계값과 나란히 보여 주고 `OK data/match/m.json`. `make match-learned` → 학습값으로 `aml.name_matches`를 다시 만든다(끝 검증 표, `통과`). `make match-eval`로 채점. 설계값으로 되돌리려면 `make match`. stream.
+34. XGBoost 설정 고르기(ADR 0021, stream + graph 프로필): `make detect-tune-check` → 검증 시작 날짜 후보별 학습/검증 사건 수와 `← 선택`, 행·라벨 1·검증 예산, `OK`(쓰지 않음). `make detect-tune-sample` → 학습 행 10분의 1·설정 3개로 끝까지 돌려 `검증 결과` 표와 `전체 예상 약 N분`. `make detect-tune` → 설정 13개(격자 12 + 지금) 표, `통과`. 고른 설정이 있으면 `data/detect/params.json`에 적힌다(없으면 "설정 유지"로 끝). 끊기면 `make detect-tune R=--resume`. 이어서 `make detect-xgb G="--gnn --tuned"` → `make eval-hit A=--model=xgb_gnn_tuned` → `make tiers-fit M=xgb_gnn_tuned`으로 93/113·🟢 58.0%와 비교(채택 규칙은 ADR 0021 6항). 평가 기간은 고르는 데 쓰지 않는다.
 
 ### 알아둘 것
 
