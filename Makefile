@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb detect-tune-check detect-tune-sample detect-tune tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn gnn-stop-check gnn-stop-sample gnn-stop rules-check rules-sample rules match-check match-sample match match-learn match-learned match-eval agent-check agent-cypher agent-draft agent-metrics
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb detect-tune-check detect-tune-sample detect-tune tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn gnn-stop-check gnn-stop-sample gnn-stop gnn-stop-eval-check gnn-stop-eval-sample gnn-stop-eval rules-check rules-sample rules match-check match-sample match match-learn match-learned match-eval agent-check agent-cypher agent-draft agent-metrics
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -199,6 +199,15 @@ gnn-stop-sample: ## 멈출 에폭 세기 표본: seed 1개·5에폭으로 끝까
 
 gnn-stop: ## seed 5개 × 1,000에폭 검증 AP 곡선(약 30분) → data/gnn/stop.json (Neo4j·경보 표는 그대로). 끊기면 R=--resume
 	$(GNN_RUN)-stop $(R)
+
+gnn-stop-eval-check: ## 고른 에폭 채점 사전 점검: stop.json의 에폭, 지금 xgb_gnn을 같은 채점기로 다시 채점(93/113·76.1%여야 함)
+	$(GNN_RUN)-stop-eval --check
+
+gnn-stop-eval-sample: ## 채점 표본: seed 1개·5에폭·학습 행 10분의 1로 끝까지 (쓰지 않음), 전체 예상 시간
+	$(GNN_RUN)-stop-eval --sample
+
+gnn-stop-eval: ## 고른 에폭 고정으로 seed 5개 다시 학습 → 평가 기간 적중·🟢 (ADR 0023 6항). 후보만 xgb_gnn_stop으로 씀. 끊기면 R=--resume
+	$(GNN_RUN)-stop-eval $(R)
 
 rules-check: ## 규칙 Cypher 사전 점검: 평가 기간 간선 수 (쓰지 않음). stream + graph
 	uv run --extra ml --extra graph aml-detect rules --check

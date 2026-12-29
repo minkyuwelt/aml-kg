@@ -10,6 +10,8 @@ rules 규칙 Cypher 4개(CYCLE·FAN_OUT·FAN_IN·GATHER_SCATTER) → aml.alerts 
      --check 평가 기간 간선 수만, --sample 계좌 1만 개로 규칙별 시간·적중 수(쓰지 않음)
 gnn-stop GNN을 멈출 에폭을 학습 기간 안의 검증 계좌로 센다(ADR 0023). --check/--sample/--resume.
      seed 5개 × 1,000에폭의 검증 AP 곡선 → data/gnn/stop.json. Neo4j·경보 표는 건드리지 않는다.
+gnn-stop-eval 고른 에폭 고정으로 seed 5개를 다시 학습해 평가 기간에서 채점(ADR 0023 6항).
+     후보(seed 0)만 aml.alerts model=xgb_gnn_stop으로 쓴다. Neo4j gnn_*·xgb_gnn 경보는 그대로.
 tune XGBoost 설정값을 학습 기간 안의 검증 구간에서 고른다(ADR 0021). --check/--sample/--resume.
      고른 값은 data/detect/params.json, `xgb --tuned`가 읽어 model 이름에 _tuned를 붙여 쓴다.
 tiers aml.alerts의 tier를 코드 상수 경계(detect/tiers.py BOUNDS)로 채운다(ADR 0011).
@@ -507,6 +509,114 @@ def _stop_finish(stop, curves: list[dict], epochs: int) -> None:
         cap = "(상한. 더 늘리지 않는다, ADR 0023 덧붙임) " if s["at_cap"] else ""
         console.print(f"{s['epochs']}에폭 고정이 후보 {cap}→ 평가 기간 채점(ADR 0023 6항)")
     ok = len(curves) == len(stop.SEEDS) and all(len(c["ap"]) == epochs for c in curves)
+    console.print("[green]통과[/]" if ok else "[red]미달[/]")
+    raise typer.Exit(0 if ok else 1)
+
+
+@app.command("gnn-stop-eval")
+def gnn_stop_eval_cmd(
+    check_only: Check = False, sample: Sample = False, resume: Resume = False
+) -> None:
+    """고른 에폭 고정으로 GNN을 다시 학습해 평가 기간에서 채점한다(ADR 0023 6항)."""
+    from aml_kg.detect import gnn, stop, stop_eval  # torch는 여기서만 든다
+
+    t0 = time.time()
+    epochs = stop_eval.chosen()
+    with console.status("거래 쌍·특징·라벨·경보 읽는 중"):
+        driver = store.connect()
+        laundering = labels.laundering_keys()
+        g = gnn.build(garg.pairs(), gnn.node_features(driver), laundering)
+        driver.close()
+        m = data.load(with_graph=True)
+        y = labels.attach(m.keys, laundering)
+        budget = labels.count_between(laundering, EVAL_START.date(), CHECK_START.date())
+        second = _alerts_of(tiers.SECOND[DEFAULT_MODEL])
+        exam = stop_eval.Exam(second, laundering, labels.eval_split(), budget)
+        now = stop_eval.score(_alerts_of(DEFAULT_MODEL), exam)
+    info = {
+        "검증으로 고른 에폭(stop.json)": epochs,
+        "행(학습 / 평가)": f"{(~m.is_eval).sum():,} / {m.is_eval.sum():,}",
+        f"지금 {DEFAULT_MODEL}: 적중 / 🟢": _hit_green(now),
+        "기록(ADR 0022): 적중 / 🟢": _hit_green({**now, **stop_eval.NOW}),
+        "seed": len(stop.SEEDS), "끝난 seed(체크포인트)": len(stop.load(stop_eval.ROWS)),
+    }  # fmt: skip
+    console.print(_table("사전 점검", info))
+    if not stop_eval.matches_record(now):
+        console.print("[red]미달: 지금 모델의 채점이 기록과 다르다. 경보 표를 확인[/]")
+        raise typer.Exit(1)
+    if check_only:
+        return console.print("[green]OK[/]")
+    plan = (stop.SEEDS[:1], 5, 10) if sample else (stop.SEEDS, epochs, 1)
+    rows = _stop_eval_rows(stop_eval, (g, m, y, exam), plan, resume and not sample)
+    seconds = time.time() - t0
+    _stop_eval_table(now, rows, f"{seconds:,.1f}s{', 표본' if sample else ''}")
+    if sample:
+        est = seconds * epochs / 5 * len(stop.SEEDS) / 60
+        return console.print(
+            f"[green]통과[/] 전체 예상 약 {est:,.0f}분(최대). 본 실행: make gnn-stop-eval"
+        )
+    _stop_eval_finish(stop_eval, now, rows, len(stop.SEEDS))
+
+
+def _hit_green(r: dict) -> str:
+    return f"{r['hit']}/{r['events']} / {r['green']:.1%}"
+
+
+def _stop_eval_rows(stop_eval, inputs: tuple, plan: tuple, resume: bool) -> list[dict]:
+    """seed마다 학습 → XGBoost → 채점, 한 줄씩 체크포인트. plan = (seed들, 에폭, 학습 행 간격)."""
+    from aml_kg.detect import stop
+
+    (g, m, y, exam), (seeds, epochs, step) = inputs, plan
+    save = step == 1  # 표본은 아무것도 쓰지 않는다
+    if save and not resume and stop_eval.ROWS.exists():
+        stop_eval.ROWS.unlink()
+    rows = stop.load(stop_eval.ROWS) if save else []
+    done = {r["seed"] for r in rows}
+    with Progress(console=console) as bar:
+        task = bar.add_task("에폭", total=len(seeds) * epochs, completed=len(done) * epochs)
+        for seed in (s for s in seeds if s not in done):
+
+            def tick(epoch: int, loss: float, seed: int = seed) -> None:
+                text = f"seed {seed} 에폭 {epoch + 1} (손실 {loss:.3f})"
+                bar.update(task, advance=1, description=text)
+
+            model, out = stop_eval.embed_fixed(g, seed, epochs, tick)
+            bar.update(task, description=f"seed {seed} XGBoost·채점")
+            alerts = stop_eval.alerts_for(stop_eval.attach(m, g.ids, out), y, step)
+            row = {"seed": seed, "epochs": epochs, **stop_eval.score(alerts, exam)}
+            if save and seed == stop_eval.CANDIDATE_SEED:
+                row["published"] = stop_eval.keep_candidate(model, alerts)
+            if save:
+                stop.save(row, stop_eval.ROWS)
+            rows.append(row)
+    return rows
+
+
+def _stop_eval_table(now: dict, rows: list[dict], note: str) -> None:
+    t = Table(title=f"평가 기간 채점 ({note})")
+    for col in ("", f"적중/{now['events']}", "🟢", "GREEN", "확인 기간 놓침"):
+        t.add_column(col, justify="right")
+    named = [("지금 " + DEFAULT_MODEL, now)] + [
+        (f"seed {r['seed']}{' (후보)' if r['seed'] == 0 else ''}", r) for r in rows
+    ]
+    for name, r in named:
+        t.add_row(name, str(r["hit"]), f"{r['green']:.1%}", f"{r['green_bound']:.4f}",
+                  str(r["missed"]))  # fmt: skip
+    console.print(t)
+
+
+def _stop_eval_finish(stop_eval, now: dict, rows: list[dict], n_seeds: int) -> None:
+    cand = next(r for r in rows if r["seed"] == stop_eval.CANDIDATE_SEED)
+    hits, greens = [r["hit"] for r in rows], [r["green"] for r in rows]
+    spread = f"적중 {min(hits)}~{max(hits)}, 🟢 {min(greens):.1%}~{max(greens):.1%}"
+    console.print(f"seed {n_seeds}개 범위: {spread}")
+    if not stop_eval.adopt(now, cand):
+        console.print("후보가 채택 조건(둘 다 지금 이상, 하나는 더 큼) 미달 → 지금 가중치 유지")
+    elif abs(cand["hit"] - now["hit"]) <= stop_eval.SAME_HITS:
+        console.print("후보가 채택 조건 통과(적중 차이 3건 안쪽 → '재현되는 가중치로 바꿨다')")
+    else:
+        console.print("후보가 채택 조건 통과")
+    ok = len(rows) == n_seeds
     console.print("[green]통과[/]" if ok else "[red]미달[/]")
     raise typer.Exit(0 if ok else 1)
 
