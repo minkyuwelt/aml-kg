@@ -19,6 +19,7 @@ from sklearn.metrics import average_precision_score
 from aml_kg.detect import gnn
 from aml_kg.eval.split import EVAL_START
 
+MAX_EPOCHS = 1000  # 200에서는 검증 AP가 아직 오르고 있었다(ADR 0023 덧붙임, 12-29 실측)
 SEEDS = (0, 1, 2, 3, 4)  # 출발점(가중치 초기값). 흔들림 범위를 보는 최소한
 CURVES = Path("data/gnn/stop.jsonl")  # seed마다 한 줄(체크포인트)
 CHOSEN = Path("data/gnn/stop.json")

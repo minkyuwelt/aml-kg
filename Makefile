@@ -197,7 +197,7 @@ gnn-stop-check: ## GNN 멈출 에폭 세기 사전 점검: 검증 시작 날짜,
 gnn-stop-sample: ## 멈출 에폭 세기 표본: seed 1개·5에폭으로 끝까지, 전체 예상 시간
 	$(GNN_RUN)-stop --sample
 
-gnn-stop: ## seed 5개 × 200에폭 검증 AP 곡선 → data/gnn/stop.json (Neo4j·경보 표는 그대로). 끊기면 R=--resume
+gnn-stop: ## seed 5개 × 1,000에폭 검증 AP 곡선(약 30분) → data/gnn/stop.json (Neo4j·경보 표는 그대로). 끊기면 R=--resume
 	$(GNN_RUN)-stop $(R)
 
 rules-check: ## 규칙 Cypher 사전 점검: 평가 기간 간선 수 (쓰지 않음). stream + graph
