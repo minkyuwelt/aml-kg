@@ -357,14 +357,14 @@ def gnn_cmd(check_only: Check = False, sample: Sample = False, resume: Resume = 
     with console.status("거래 쌍·특징·라벨 읽는 중"):
         driver = store.connect()
         g = gnn.build(garg.pairs(), gnn.node_features(driver), labels.laundering_keys())
-    state_file = gnn.CHECKPOINT_DIR / "state.json"
-    done = json.loads(state_file.read_text())["epoch"] if resume and state_file.exists() else 0
+    saved = gnn.checkpoint() if resume else None
+    done = saved["epoch"] if saved else 0
     info = {
         "계좌 / 간선(양방향)": f"{len(g.ids):,} / {g.edge_index.shape[1] // 2:,}",
         "특징 열(계좌 합 10 + 일수 + GDS 2)": g.x.shape[1],
         "라벨 1 계좌(학습 기간) / 손실에서 뺀 계좌(평가 기간 세탁)":
             f"{int(g.y.sum()):,} / {int((~g.train_mask).sum()):,}",
-        "장치": str(gnn.device()), "체크포인트 에폭 / 최대": f"{done} / {gnn.EPOCHS}",
+        "장치": str(gnn.device()), "체크포인트 에폭 / 고정 에폭": f"{done} / {gnn.EPOCHS}",
     }  # fmt: skip
     console.print(_table("사전 점검", info))
     if check_only:
@@ -395,7 +395,7 @@ def _gnn_sample(gnn, g, t0: float) -> None:
     secs = time.time() - t1
     est = secs * len(g.ids) / len(sub.ids) * gnn.EPOCHS / 60
     rows = {"표본 계좌 / 간선": f"{len(sub.ids):,} / {sub.edge_index.shape[1] // 2:,}",
-            "1에폭": f"{secs:,.1f}s", f"{gnn.EPOCHS}에폭 예상(최대)": f"{est:,.1f}분"}  # fmt: skip
+            "1에폭": f"{secs:,.1f}s", f"{gnn.EPOCHS}에폭 예상": f"{est:,.1f}분"}  # fmt: skip
     console.print(_table(f"표본 ({time.time() - t0:,.1f}s)", rows))
     console.print("[green]통과[/]")
 
@@ -404,7 +404,7 @@ def _gnn_finish(g, out, n: int, epochs: int, t0: float) -> None:
     score, y = out[:, -1], g.y.numpy()
     rows = {
         "쓴 계좌 = 그래프 계좌": f"{n:,} = {len(g.ids):,}",
-        "학습 에폭(조기 종료 포함)": epochs,
+        "학습 에폭(고정, ADR 0023)": epochs,
         "점수 범위": f"{score.min():.3f} ~ {score.max():.3f}",
         "평균 점수(학습 라벨 1 / 0)": _means(score, y),
         "점수 0.5 이상 계좌": int((score >= 0.5).sum()),
@@ -497,14 +497,14 @@ def _stop_finish(stop, curves: list[dict], epochs: int) -> None:
         "그때 검증 AP(평균)": s["ap"],
         "그때 seed 범위": "{:.4f} ~ {:.4f}".format(*s["ap_range"]),
         "seed별 가장 좋은 에폭": ", ".join(map(str, s["best_epochs"])),
-        "지금 규칙(학습 손실)이 고르는 에폭": ", ".join(map(str, s["now_epochs"])),
-        "지금 규칙의 검증 AP(평균)": s["now_ap"],
-        "지금 규칙 seed 범위": "{:.4f} ~ {:.4f}".format(*s["now_ap_range"]),
+        "옛 규칙(학습 손실·5번)이 고르는 에폭": ", ".join(map(str, s["now_epochs"])),
+        "옛 규칙의 검증 AP(평균)": s["now_ap"],
+        "옛 규칙 seed 범위": "{:.4f} ~ {:.4f}".format(*s["now_ap_range"]),
     }
     console.print(_table("고르기", result))
     stop.CHOSEN.write_text(json.dumps(s))
     if s["keep"]:
-        console.print("지금 규칙의 검증 AP가 같거나 높다 → 멈추는 규칙 유지(ADR 0023 5항)")
+        console.print("옛 규칙(학습 손실)의 검증 AP가 같거나 높다(ADR 0023 5항)")
     else:
         cap = "(상한. 더 늘리지 않는다, ADR 0023 덧붙임) " if s["at_cap"] else ""
         console.print(f"{s['epochs']}에폭 고정이 후보 {cap}→ 평가 기간 채점(ADR 0023 6항)")

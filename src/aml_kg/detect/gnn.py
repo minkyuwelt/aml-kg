@@ -7,7 +7,6 @@
 그래프가 메모리에 다 들어가므로(계좌 42만·간선 52만) 이웃 표본 추출 없이 전체 배치로 학습한다.
 """
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,9 +22,9 @@ from aml_kg.detect.data import DAY_COLUMNS, GNN_COLUMNS, GNN_HIDDEN, TABLE, grap
 from aml_kg.eval.split import EVAL_START
 
 HIDDEN = GNN_HIDDEN
-EPOCHS = 200  # 50은 수렴 전 종료(2026-12-22 실측). 조기 종료가 보통 먼저 건다
+# 학습 기간 안의 검증 계좌로 센 값(ADR 0023, docs/runs/2026-12-29-gnn-stop-mac.md). 조기 종료 없음
+EPOCHS = 382
 LR = 0.01
-PATIENCE = 5  # 손실이 이만큼 연속으로 안 줄면 멈춘다
 COLUMNS = GNN_COLUMNS
 CHECKPOINT_DIR = Path("data/gnn")
 MEAN_COLUMNS = ("rapid_out_ratio_2h",)  # 비율은 평균, 나머지는 합
@@ -155,31 +154,36 @@ def device() -> torch.device:
     return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 
 
+def checkpoint() -> dict | None:
+    """이어 달릴 체크포인트 {epoch, model, opt}. 없거나 옛 형식(가중치만)이면 None."""
+    path = CHECKPOINT_DIR / "last.pt"
+    saved = torch.load(path) if path.exists() else {}
+    return saved if "opt" in saved else None
+
+
 def fit(g: Graph, resume: bool, on_epoch=None) -> tuple[Sage, int]:
-    """체크포인트를 쓰며 학습. 손실이 PATIENCE 에폭 연속 안 줄면 멈추고 최고 상태로 돌린다."""
+    """seed 0으로 EPOCHS만큼 고정 학습(ADR 0023). 에폭마다 체크포인트, 끝 상태는 best.pt.
+
+    옵티마이저 상태까지 저장하므로 --resume으로 이어도 한 번에 돌린 것과 같은 가중치가 나온다.
+    """
     CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
-    torch.manual_seed(0)  # 채택 실측(12-22)은 seed 없이 돌았다. 그 뒤부터 재현 가능
-    model, state = Sage(g.x.shape[1]), {"epoch": 0, "best": float("inf"), "bad": 0}
-    if resume and (CHECKPOINT_DIR / "state.json").exists():
-        state = json.loads((CHECKPOINT_DIR / "state.json").read_text())
-        model.load_state_dict(torch.load(CHECKPOINT_DIR / "last.pt"))
+    torch.manual_seed(0)
+    model = Sage(g.x.shape[1])
     opt = torch.optim.Adam(model.parameters(), lr=LR)
+    saved = checkpoint() if resume else None
+    if saved:
+        model.load_state_dict(saved["model"])
+        opt.load_state_dict(saved["opt"])
+    start = saved["epoch"] if saved else 0
     loss_fn = loss_for(g)
-    for epoch in range(state["epoch"], EPOCHS):
+    for epoch in range(start, EPOCHS):
         loss = _step(model, opt, loss_fn, g)
-        state["bad"] = 0 if loss < state["best"] else state["bad"] + 1
-        if loss < state["best"]:
-            state["best"] = loss
-            torch.save(model.state_dict(), CHECKPOINT_DIR / "best.pt")
-        state["epoch"] = epoch + 1
-        torch.save(model.state_dict(), CHECKPOINT_DIR / "last.pt")
-        (CHECKPOINT_DIR / "state.json").write_text(json.dumps(state))
+        state = {"epoch": epoch + 1, "model": model.state_dict(), "opt": opt.state_dict()}
+        torch.save(state, CHECKPOINT_DIR / "last.pt")
         if on_epoch:
             on_epoch(epoch, loss)
-        if state["bad"] >= PATIENCE:
-            break
-    model.load_state_dict(torch.load(CHECKPOINT_DIR / "best.pt"))
-    return model, state["epoch"]
+    torch.save(model.state_dict(), CHECKPOINT_DIR / "best.pt")
+    return model, max(start, EPOCHS)
 
 
 def _step(model: Sage, opt, loss_fn, g: Graph) -> float:
