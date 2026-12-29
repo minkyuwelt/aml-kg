@@ -21,8 +21,9 @@ BOUNDS: dict[str, tuple[float, float]] = {
     "xgb_graph": (0.1934, 0.9532),  # 기준선 🟢 57.3%
     "xgb_tabular": (0.0939, 0.9598),  # 확인 기간 놓침 2건 → `tiers`가 green을 yellow로 바꿔 쓴다
     "xgb_garg": (0.1187, 0.9556),  # 🟢 52.9%, 사건 335가 GREEN을 끌어내림(ADR 0012). 기본 모델 아님
-    # 기본 모델. GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022, 🟢 76.1%). 혼자면 0.0385(58.0%)
-    "xgb_gnn": (0.4313, 0.9615),
+    # 기본 모델(GNN 382에폭 고정, ADR 0023). GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022, 76.1%)
+    # 실측: docs/runs/2026-12-29-gnn-stop-eval-mac.md. 옛 가중치(113에폭)는 RED 0.9615였다
+    "xgb_gnn": (0.4313, 0.9674),
 }
 # model → 🟢를 함께 판단하는 모델. 둘 다 GREEN 아래여야 green(ADR 0022)
 SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}

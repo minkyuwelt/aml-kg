@@ -101,6 +101,6 @@ def test_adopt_needs_both_not_worse_and_one_strictly_better():
 
 
 def test_matches_record_rejects_a_different_baseline():
-    assert stop_eval.matches_record({"hit": 93, "green": 0.7612})
-    assert not stop_eval.matches_record({"hit": 92, "green": 0.7612})
-    assert not stop_eval.matches_record({"hit": 93, "green": 0.58})
+    assert stop_eval.matches_record({"hit": 99, "green": 0.7612})
+    assert not stop_eval.matches_record({"hit": 98, "green": 0.7612})
+    assert not stop_eval.matches_record({"hit": 99, "green": 0.58})
