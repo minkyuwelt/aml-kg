@@ -21,7 +21,9 @@ import pyarrow as pa
 from aml_kg.eval.split import EVAL_START
 
 MODEL = "rules"
-K_FAN = 8  # 하루 상대 계좌 수. 라벨 사건 "사흘간 11개"(ADR 0007)를 하루 기준으로 낮춘 값
+# 문턱의 근거: 학습 기간 사건 집계(docs/runs/2026-12-29-rule-thresholds-mac.md). 낮추면 세탁은 더
+# 잡지만 경보가 예산을 넘는다(K_FAN 4면 FAN-OUT 경보 11배). CYCLE_DAYS 7은 세탁 순환 전부 4일 안.
+K_FAN = 8  # 하루 상대 계좌 수
 K_GS = 4  # 모았다 흩기의 들어온·나간 상대 계좌 수
 CYCLE_HOPS = (3, 6)
 CYCLE_DAYS = 7
