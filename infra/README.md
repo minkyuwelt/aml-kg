@@ -98,6 +98,7 @@
 33. (ADR 0020, 가중치 학습 실험) `make match-learn` → Pairs 학습 표본 2만 쌍의 양성 쌍에서 센 m을 설계값과 나란히 보여 주고 `OK data/match/m.json`. `make match-learned` → 학습값으로 `aml.name_matches`를 다시 만든다(끝 검증 표, `통과`). `make match-eval`로 채점. 설계값으로 되돌리려면 `make match`. stream.
 34. XGBoost 설정 고르기(ADR 0021, stream + graph 프로필): `make detect-tune-check` → 검증 시작 날짜 후보별 학습/검증 사건 수와 `← 선택`, 행·라벨 1·검증 예산, `OK`(쓰지 않음). `make detect-tune-sample` → 학습 행 10분의 1·설정 3개로 끝까지 돌려 `검증 결과` 표와 `전체 예상 약 N분`. `make detect-tune` → 설정 13개(격자 12 + 지금) 표, `통과`. 고른 설정이 있으면 `data/detect/params.json`에 적힌다(없으면 "설정 유지"로 끝). 끊기면 `make detect-tune R=--resume`. 이어서 `make detect-xgb G="--gnn --tuned"` → `make eval-hit A=--model=xgb_gnn_tuned` → `make tiers-fit M=xgb_gnn_tuned`으로 93/113·🟢 58.0%와 비교(채택 규칙은 ADR 0021 6항). 평가 기간은 고르는 데 쓰지 않는다.
 35. 🟢 판단을 두 모델로(ADR 0022, stream 프로필): `make tiers-fit` → `🟢 판단` 줄이 `xgb_gnn·xgb_graph 중 높은 점수`, GREEN 0.4313, 🟢 76.1%(쓰지 않음). `make tiers` → `aml.alerts.tier`를 다시 채우고 확인 기간 놓침 0, 끝줄 `통과`. 기준선 경보(`xgb_graph`)가 없으면 `make detect-xgb` 먼저. 다른 모델(`M=xgb_graph` 등)은 전과 같이 자기 점수로 판단한다.
+36. GNN을 멈출 에폭 세기(ADR 0023, stream + graph 프로필): `make gnn-stop-check` → 검증 시작 날짜, 세탁 계좌·라벨 0 계좌의 학습/검증 수, `OK`. `make gnn-stop-sample` → seed 1개·5에폭 곡선 표와 `통과 전체 예상 약 N분`. `make gnn-stop` → `에폭별 검증 AP` 표(`← 선택`이 고른 에폭)와 `고르기` 표(지금 규칙이 고르는 에폭과 비교), 끝줄 `통과`. `data/gnn/stop.jsonl`·`stop.json`만 쓰고 Neo4j·경보 표는 그대로다. 끊기면 `make gnn-stop R=--resume`(끝난 seed는 건너뜀).
 
 ### 알아둘 것
 
