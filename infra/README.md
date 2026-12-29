@@ -100,6 +100,7 @@
 35. 🟢 판단을 두 모델로(ADR 0022, stream 프로필): `make tiers-fit` → `🟢 판단` 줄이 `xgb_gnn·xgb_graph 중 높은 점수`, GREEN 0.4313, 🟢 76.1%(쓰지 않음). `make tiers` → `aml.alerts.tier`를 다시 채우고 확인 기간 놓침 0, 끝줄 `통과`. 기준선 경보(`xgb_graph`)가 없으면 `make detect-xgb` 먼저. 다른 모델(`M=xgb_graph` 등)은 전과 같이 자기 점수로 판단한다.
 36. GNN을 멈출 에폭 세기(ADR 0023, stream + graph 프로필): `make gnn-stop-check` → 검증 시작 날짜, 세탁 계좌·라벨 0 계좌의 학습/검증 수, `OK`. `make gnn-stop-sample` → seed 1개·5에폭 곡선 표와 `통과 전체 예상 약 N분`. `make gnn-stop`(seed 5개 × 1,000에폭, 약 30분) → `에폭별 검증 AP` 표(`← 선택`이 고른 에폭)와 `고르기` 표(지금 규칙이 고르는 에폭과 비교), 끝줄 `통과`. `data/gnn/stop.jsonl`·`stop.json`만 쓰고 Neo4j·경보 표는 그대로다. 끊기면 `make gnn-stop R=--resume`(끝난 seed는 건너뜀).
 37. 고른 에폭 채점(ADR 0023 6항, stream + graph 프로필, 36번 뒤): `make gnn-stop-eval-check` → `검증으로 고른 에폭`과 지금 `xgb_gnn`을 같은 채점기로 다시 채점한 값(`93/113 / 76.1%`, 기록과 같아야 함), `OK`. `make gnn-stop-eval-sample` → seed 1개·5에폭·학습 행 10분의 1로 끝까지, `통과 전체 예상 약 N분`(쓰지 않음). `make gnn-stop-eval` → seed 5개를 고른 에폭 고정으로 다시 학습해 `평가 기간 채점` 표(지금 모델, 후보 seed 0, seed 1~4의 적중·🟢), 범위 한 줄, 채택 조건 통과/미달 한 줄, 끝줄 `통과`. 쓰는 것은 `aml.alerts`의 `xgb_gnn_stop` 행과 `data/gnn/stop/`뿐이고 Neo4j `gnn_*`·`xgb_gnn` 경보는 그대로다. 끊기면 `make gnn-stop-eval R=--resume`.
+38. 🟢 경계의 여유 세기(ADR 0024, stream 프로필): `make tiers-fit` → 구간 표 끝에 `보정 기간 바닥 사건 3개(번호 점수)`, `지금 여유 / 센 여유(1 - 최저/둘째, ADR 0024)`, `센 여유로 GREEN(🟢 비율) / 확인 기간 놓침` 세 줄. 미리 보기라 쓰지 않는다. 다른 모델은 `make tiers-fit M=xgb_graph`.
 
 ### 알아둘 것
 

@@ -92,6 +92,21 @@ def green_if_missing(alerts: pa.Table, days: pa.Table, allow: int) -> tuple[floa
     return green, share
 
 
+def floor(alerts: pa.Table, days: pa.Table, k: int = 3) -> list[tuple[int, float]]:
+    """보정 기간 세탁 사건 중 최고 점수가 가장 낮은 k개 (사건 번호, 점수), 낮은 순."""
+    calib = between(alerts, EVAL_START.date(), CHECK_START.date())
+    return sorted(event_best(calib, days).items(), key=lambda kv: kv[1])[:k]
+
+
+def counted_margin(alerts: pa.Table, days: pa.Table) -> float:
+    """센 여유(ADR 0024): 가장 낮은 사건이 없었다면 그 사건은 경계(둘째 점수)보다 얼마나 아래였나.
+
+    1 - 최저 / 둘째. 보정 기간에서 실제로 본 "한 사건이 주는 놀람"의 크기다.
+    """
+    (_, lowest), (_, second) = floor(alerts, days, 2)
+    return 1 - lowest / second
+
+
 def assign(
     scores: np.ndarray, bounds: tuple[float, float], judge: np.ndarray | None = None
 ) -> pa.Array:
