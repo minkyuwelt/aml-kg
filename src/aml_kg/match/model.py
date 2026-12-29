@@ -4,9 +4,10 @@
 항목 안의 수준이라 서로 중복 가산되지 않는다), 생년 일치, 국적 일치. 편집 거리(Levenshtein) 1은
 "글자 하나만 다름"을 정확히 집는다. 유사도 0.9~0.95 수준은 없앴다(덧붙임 4): 이름을 붙여 재므로
 앞 절반(이름)이 같고 성이 다른 남남이 이 구간에 들어와 거짓 매치의 54%를 냈다.
-학습(EM·무작위 표집)은 하지 않는다(ADR 0019 덧붙임 2). 진짜 쌍이 수백뿐이라 EM이 이름 m을 거꾸로
-배웠고, 실제 이름은 다양해서 무작위 1,000만 쌍에도 우연 일치가 0번이라 u를 못 쟀다. 대신
-- m(진짜 쌍에서 각 수준이 나올 확률)은 설계값 NAME_M·BIRTH_M·NAT_M,
+비지도 학습(EM·무작위 표집)은 하지 않는다(ADR 0019 덧붙임 2). 진짜 쌍이 수백뿐이라 EM이 이름 m을
+거꾸로 배웠고, 실제 이름은 다양해서 무작위 1,000만 쌍에도 우연 일치가 0번이라 u를 못 쟀다. 대신
+- m(진짜 쌍에서 각 수준이 나올 확률)은 설계값 DESIGN_M, 또는 사람이 판정한 Pairs 양성 쌍에서 센
+  학습값(learn_m → data/match/m.json, ADR 0020),
 - u(남남 쌍에서 우연히 같을 확률)는 값별 개수 곱의 합 ÷ 쌍 수로 **전수** 계산(coincidence_rate),
   편집 거리·유사도 수준은 무작위 1만 × 1만 쌍에서 rapidfuzz로 **측정**(similarity_u, 0.2초),
 - 사전 확률은 1 ÷ 제재 이름 수: "이 고객이 명단에 있다면 어느 항목인가"를 묻는 심사 자세.
@@ -16,10 +17,11 @@ typo가 비교조차 안 됐다).
 설명은 항목별 match weight(log2 베이즈 인자)를 글로 푼 것이라 "왜 같은 사람인가"가 그대로 남는다.
 """
 
+import json
 import random
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -41,6 +43,19 @@ SEED = 0
 # 둬서 불일치라 "모르면 반반". 일치 +4~5비트, 불일치 -1비트 정도가 된다.
 BIRTH_M = 0.5
 NAT_M = 0.5
+
+
+@dataclass(frozen=True)
+class MParams:
+    """진짜 쌍에서 각 수준이 나올 확률. name은 NAME_M과 같은 순서, 합 1."""
+
+    name: tuple[float, ...]
+    birth: float
+    nat: float
+
+
+DESIGN_M = MParams(NAME_M, BIRTH_M, NAT_M)
+M_PATH = Path("data/match/m.json")  # learn_m 결과. run --learned가 읽는다
 LEVEL_TEXT = {
     "name": {
         4: "이름 완전 일치",
@@ -105,7 +120,7 @@ def _with_params(levels: list, ms: tuple[float, ...], us: tuple[float, ...]) -> 
     return levels
 
 
-def name_comparison(us: tuple[float, ...]) -> cl.CustomComparison:
+def name_comparison(ms: tuple[float, ...], us: tuple[float, ...]) -> cl.CustomComparison:
     levels = [
         cll.ExactMatchLevel("name_norm"),
         cll.ExactMatchLevel("name_sorted"),
@@ -115,7 +130,7 @@ def name_comparison(us: tuple[float, ...]) -> cl.CustomComparison:
     ]
     return cl.CustomComparison(
         output_column_name="name",
-        comparison_levels=[cll.NullLevel("name_norm"), *_with_params(levels, NAME_M, us)],
+        comparison_levels=[cll.NullLevel("name_norm"), *_with_params(levels, ms, us)],
     )
 
 
@@ -126,18 +141,18 @@ def exact_comparison(col: str, m: float, u: float) -> cl.CustomComparison:
     )
 
 
-def settings(customers: list[dict], sanctions: list[dict]) -> SettingsCreator:
-    """m·u·사전 확률이 전부 들어 있어 학습 없이 바로 예측한다."""
+def settings(customers: list[dict], sanctions: list[dict], m: MParams) -> SettingsCreator:
+    """m·u·사전 확률이 전부 들어 있어 바로 예측한다."""
     return SettingsCreator(
         link_type="link_only",
         probability_two_random_records_match=1 / len(sanctions),
         comparisons=[
-            name_comparison(name_u(customers, sanctions)),
+            name_comparison(m.name, name_u(customers, sanctions)),
             exact_comparison(
-                "birth_year", BIRTH_M, coincidence_rate(customers, sanctions, "birth_year")
+                "birth_year", m.birth, coincidence_rate(customers, sanctions, "birth_year")
             ),
             exact_comparison(
-                "nationality", NAT_M, coincidence_rate(customers, sanctions, "nationality")
+                "nationality", m.nat, coincidence_rate(customers, sanctions, "nationality")
             ),
         ],
         blocking_rules_to_generate_predictions=[
@@ -181,12 +196,42 @@ def load(customers: list[dict], sanctions: list[dict], path: Path = MODEL_PATH) 
     return Matcher(Linker(_register(api, customers, sanctions), str(path)), api, 0.0)
 
 
-def train(customers: list[dict], sanctions: list[dict]) -> Matcher:
-    """u 전수 계산 + 설계값 m + 사전 확률 1/이름 수로 설정을 채운다. EM·표집 없음(수 초)."""
+def train(customers: list[dict], sanctions: list[dict], m: MParams = DESIGN_M) -> Matcher:
+    """u 전수 계산 + m(설계값 또는 학습값) + 사전 확률 1/이름 수로 설정을 채운다(수 초)."""
     api = DuckDBAPI()
     t0 = time.time()
-    linker = Linker(_register(api, customers, sanctions), settings(customers, sanctions))
+    linker = Linker(_register(api, customers, sanctions), settings(customers, sanctions, m))
     return Matcher(linker, api, time.time() - t0)
+
+
+def learn_m(matcher: Matcher, left: list[dict], right: list[dict], positives: set) -> MParams:
+    """양성 쌍에서 수준별 빈도를 세어 m을 만든다(지도 학습, ADR 0020). 수준 판정은 예측과 같은 SQL.
+    쌍마다 이름 조합 중 가장 높은 이름 수준 하나(예측도 엔티티당 최고 하나만 남긴다). 생년·국적은
+    양쪽 다 아는 쌍만. 0번인 수준이 log2에서 터지지 않게 수준마다 1을 더해 센다(라플라스)."""
+    df = _between(matcher, left, right)
+    df = df[df["pair_id_l"].isin(positives) & (df["gamma_name"] >= 0)]
+    best = df.sort_values("gamma_name", ascending=False).drop_duplicates("pair_id_l")
+    top = len(NAME_M) - 1
+    name = [int((best["gamma_name"] == top - i).sum()) + 1 for i in range(len(NAME_M))]
+
+    def same_rate(col: str) -> float:
+        known = best[best[f"gamma_{col}"] >= 0]
+        return (int((known[f"gamma_{col}"] == 1).sum()) + 1) / (len(known) + 2)
+
+    return MParams(
+        tuple(n / sum(name) for n in name), same_rate("birth_year"), same_rate("nationality")
+    )
+
+
+def save_m(m: MParams, path: Path = M_PATH) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(asdict(m), indent=2))
+    return path
+
+
+def load_m(path: Path = M_PATH) -> MParams:
+    d = json.loads(path.read_text())
+    return MParams(tuple(d["name"]), d["birth"], d["nat"])
 
 
 def predict(m: Matcher, min_probability: float = BORDER[0]) -> pd.DataFrame:
@@ -223,13 +268,18 @@ def to_table(df: pd.DataFrame) -> pa.Table:
     return pa.Table.from_pylist(rows, NAME_MATCHES)
 
 
-def score_pairs(m: Matcher, left: list[dict], right: list[dict]) -> dict[str, float]:
-    """정답지 쌍 채점: 같은 pair_id끼리만 비교해 쌍마다 최대 확률. 레코드에 pair_id 열 필요."""
-    sl = m.api.register(pd.DataFrame(left), dataset_display_name="pairs_l")
-    sr = m.api.register(pd.DataFrame(right), dataset_display_name="pairs_r")
-    df = m.linker.inference.predict_between(
+def _between(m: Matcher, left: list[dict], right: list[dict]) -> pd.DataFrame:
+    """같은 pair_id끼리만 비교한 모든 이름 조합. 레코드에 pair_id 열 필요."""
+    sl = m.api.register(pd.DataFrame(left))
+    sr = m.api.register(pd.DataFrame(right))
+    return m.linker.inference.predict_between(
         sl, sr, blocking_rules_to_generate_predictions=[block_on("pair_id")]
     ).as_pandas_dataframe()
+
+
+def score_pairs(m: Matcher, left: list[dict], right: list[dict]) -> dict[str, float]:
+    """정답지 쌍 채점: 쌍마다 최대 확률."""
+    df = _between(m, left, right)
     if df.empty:
         return {}
     return df.groupby("pair_id_l")["match_probability"].max().to_dict()

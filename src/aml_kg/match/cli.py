@@ -3,6 +3,8 @@
 run --check   입력 표 세 개의 행 수와 정규화 예 3줄(쓰지 않음)
 run --sample  고객 앞 1만 명으로 학습·예측까지, 시간과 전체 예상(쓰지 않음)
 run           전체 → aml.name_matches 덮어쓰기 + data/match/model.json
+run --learned 설계값 m 대신 learn이 만든 data/match/m.json으로(ADR 0020)
+learn         Pairs 학습 표본의 양성 쌍에서 m을 세어 data/match/m.json에 저장
 eval          두 정답지(Pairs 표본, 심은 300)로 rapidfuzz vs Splink 표. run 뒤에
 """
 
@@ -23,6 +25,7 @@ app = typer.Typer(add_completion=False)
 console = Console()
 Check = Annotated[bool, typer.Option("--check", help="입력 점검만")]
 Sample = Annotated[bool, typer.Option("--sample", help="고객 1만 명만, 쓰지 않음")]
+Learned = Annotated[bool, typer.Option("--learned", help="학습한 m(data/match/m.json) 사용")]
 
 
 def _table(title: str, rows: dict) -> Table:
@@ -48,7 +51,7 @@ def main() -> None:
 
 
 @app.command("run")
-def run_cmd(check_only: Check = False, sample: Sample = False) -> None:
+def run_cmd(check_only: Check = False, sample: Sample = False, learned: Learned = False) -> None:
     """Splink 학습·예측 → aml.name_matches. stream 프로필."""
     t0 = time.time()
     customers, sanctions = _inputs(SAMPLE_CUSTOMERS if sample else 0)
@@ -63,8 +66,8 @@ def run_cmd(check_only: Check = False, sample: Sample = False) -> None:
         return console.print(
             "[green]OK[/]" if customers and sanctions else "[red]입력 표가 비었다[/]"
         )
-    with console.status("Splink 학습·예측 중"):
-        m = model.train(customers, sanctions)
+    with console.status("Splink 설정·예측 중"):
+        m = model.train(customers, sanctions, model.load_m() if learned else model.DESIGN_M)
         table = model.to_table(model.predict(m))
     _finish(m, table, len(customers), sample, time.time() - t0)
 
@@ -92,6 +95,35 @@ def _finish(m: model.Matcher, table: pa.Table, n: int, sample: bool, secs: float
     console.print("[green]통과[/]" if table.num_rows else "[red]미달: 쌍이 하나도 없다[/]")
     if not sample:
         console.print("채점: make match-eval")
+
+
+@app.command("learn")
+def learn_cmd() -> None:
+    """Pairs 학습 표본(평가 표본과 안 겹침)의 양성 쌍에서 m을 센다 → data/match/m.json."""
+    t0 = time.time()
+    pairs = evaluate.train_pairs(lake.read("eval", "sanction_pairs"))
+    positives = {p.pair_id for p in pairs if p.positive}
+    left, right = evaluate.pair_records(pairs)
+    learned = model.learn_m(model.train(*_inputs()), left, right, positives)
+    t = Table(
+        title=f"m 학습: Pairs {len(pairs):,}쌍 중 양성 {len(positives):,} ({time.time() - t0:.1f}s)"
+    )
+    for c in ("수준", "설계값", "학습값"):
+        t.add_column(c, justify="right")
+    texts = model.LEVEL_TEXT["name"]
+    names = [texts[i] for i in range(len(model.NAME_M) - 1, -1, -1)] + ["생년 일치", "국적 일치"]
+    design, new = model.DESIGN_M, learned
+    for label, a, b in zip(
+        names,
+        (*design.name, design.birth, design.nat),
+        (*new.name, new.birth, new.nat),
+        strict=True,
+    ):
+        t.add_row(label, f"{a:.3f}", f"{b:.3f}")
+    console.print(t)
+    console.print(
+        f"[green]OK[/] {model.save_m(learned)} · 다음: make match-learned → make match-eval"
+    )
 
 
 @app.command("eval")
@@ -166,13 +198,12 @@ def _pairs_table(fuzzy_planted_secs: float) -> Table:
     t_fz = time.time() - t0
     positives = sum(p.positive for p in pairs)
     t = Table(title=f"OpenSanctions Pairs 표본 {len(pairs):,}쌍(positive {positives:,})")
-    for c in ("방법", "정밀도", "재현율", "F1", "초"):
+    for c in ("방법", "정밀도", "재현율", "F1", "F2", "초"):
         t.add_column(c, justify="right")
     for name, r, secs in (
         (f"Splink ≥ {model.MATCH_PROB}", evaluate.prf(pairs, sp, model.MATCH_PROB), t_sp),
         (f"rapidfuzz ≥ {fuzzy.FUZZ_MIN}", evaluate.prf(pairs, fz, fuzzy.FUZZ_MIN), t_fz),
     ):
-        t.add_row(
-            name, f"{r['precision']:.3f}", f"{r['recall']:.3f}", f"{r['f1']:.3f}", f"{secs:.1f}"
-        )
+        cells = [f"{r[k]:.3f}" for k in ("precision", "recall", "f1", "f2")]
+        t.add_row(name, *cells, f"{secs:.1f}")
     return t

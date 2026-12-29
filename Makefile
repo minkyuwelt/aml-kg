@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules match-check match-sample match match-eval agent-check agent-cypher agent-draft agent-metrics
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn rules-check rules-sample rules match-check match-sample match match-learn match-learned match-eval agent-check agent-cypher agent-draft agent-metrics
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -201,6 +201,12 @@ match-sample: ## 제재 매칭 표본: 고객 1만 명으로 Splink 학습·예�
 
 match: ## 제재 매칭 본 실행 → aml.name_matches + data/match/model.json (ADR 0019)
 	$(MATCH_RUN) run
+
+match-learn: ## m 학습: Pairs 학습 표본 2만 쌍의 양성 쌍에서 수준별 빈도 → data/match/m.json (ADR 0020)
+	$(MATCH_RUN) learn
+
+match-learned: ## 제재 매칭 본 실행을 학습한 m으로 (make match-learn 뒤). 설계값으로 되돌리려면 make match
+	$(MATCH_RUN) run --learned
 
 match-eval: ## rapidfuzz vs Splink 비교표: 심은 300명 재현율, 정답지 밖 매치율, Pairs 표본 정밀도·재현율
 	$(MATCH_RUN) eval
