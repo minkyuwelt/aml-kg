@@ -1,6 +1,6 @@
 """GNN을 몇 에폭에서 멈출지 학습 기간 안의 검증 계좌로 센다(ADR 0023).
 
-지금 `gnn.fit`은 학습 손실이 PATIENCE번 안 줄면 멈춘다. 학습 손실은 이미 본 계좌의 점수라 외우기
+옛 `gnn.fit`은 학습 손실이 OLD_PATIENCE번 안 줄면 멈췄다. 학습 손실은 이미 본 계좌의 점수라 외우기
 시작한 시점을 알려 주지 못한다. 여기서는 학습 기간 세탁 계좌를 날짜로 나눠 뒤쪽(검증)을 손실에서
 빼고, 에폭마다 검증 계좌를 얼마나 앞에 세우는지(평균 정밀도, AP)를 seed 여러 개로 잰다.
 평가 기간(EVAL_START~) 라벨은 읽지 않는다. 쓰는 것은 data/gnn/stop*.json뿐(Neo4j·경보 표는 그대로).
@@ -20,6 +20,7 @@ from aml_kg.detect import gnn
 from aml_kg.eval.split import EVAL_START
 
 MAX_EPOCHS = 1000  # 200에서는 검증 AP가 아직 오르고 있었다(ADR 0023 덧붙임, 12-29 실측)
+OLD_PATIENCE = 5  # 옛 규칙(ADR 0013): 학습 손실이 이만큼 연속으로 안 줄면 멈췄다. 비교용
 SEEDS = (0, 1, 2, 3, 4)  # 출발점(가중치 초기값). 흔들림 범위를 보는 최소한
 CURVES = Path("data/gnn/stop.jsonl")  # seed마다 한 줄(체크포인트)
 CHOSEN = Path("data/gnn/stop.json")
@@ -66,8 +67,8 @@ def curve(g: gnn.Graph, valid: torch.Tensor, seed: int, epochs: int, on_epoch=No
     return {"seed": seed, "loss": losses, "ap": aps}
 
 
-def loss_epoch(losses: list[float], patience: int = gnn.PATIENCE) -> int:
-    """지금 규칙(gnn.fit)이 고르는 에폭(1부터): 멈출 때까지의 최저 손실."""
+def loss_epoch(losses: list[float], patience: int = OLD_PATIENCE) -> int:
+    """옛 규칙(학습 손실·OLD_PATIENCE)이 고르는 에폭(1부터): 멈출 때까지의 최저 손실."""
     best, at, bad = float("inf"), 0, 0
     for i, loss in enumerate(losses):
         if loss < best:

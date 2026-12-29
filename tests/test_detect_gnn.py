@@ -89,5 +89,21 @@ def test_fit_resumes_from_checkpoint(tmp_path, monkeypatch):
     _, epochs = gnn.fit(g, resume=False)
     assert epochs == 3 and (tmp_path / "best.pt").exists()
     monkeypatch.setattr(gnn, "EPOCHS", 5)
-    _, epochs = gnn.fit(g, resume=True)
+    resumed, epochs = gnn.fit(g, resume=True)
     assert epochs == 5
+    straight, _ = gnn.fit(g, resume=False)  # 이어 달린 것과 한 번에 돌린 것이 같아야 한다
+    assert np.array_equal(gnn.embed(resumed, g), gnn.embed(straight, g))
+
+
+def test_fit_ignores_old_checkpoints_and_matches_the_scored_candidate(tmp_path, monkeypatch):
+    from aml_kg.detect import stop_eval
+
+    monkeypatch.setattr(gnn, "CHECKPOINT_DIR", tmp_path)
+    monkeypatch.setattr(gnn, "EPOCHS", 4)
+    ids, pairs, x, positives = toy()
+    g = gnn.make_graph(ids, pairs, x, positives)
+    torch.save(gnn.Sage(2).state_dict(), tmp_path / "last.pt")  # 옛 형식: 가중치만
+    assert gnn.checkpoint() is None
+    model, _ = gnn.fit(g, resume=True)
+    _, scored = stop_eval.embed_fixed(g, stop_eval.CANDIDATE_SEED, 4)  # 채점한 후보와 같은 학습
+    assert np.array_equal(gnn.embed(model, g), scored)

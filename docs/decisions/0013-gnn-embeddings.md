@@ -1,5 +1,6 @@
 # 0013. 도전 모델: GraphSAGE 계좌 임베딩을 XGBoost 열로(xgb_gnn)
 
+→ 학습을 멈추는 규칙(4항의 "손실이 5에폭 연속 안 줄면 조기 종료, 최대 200에폭")은 ADR 0023으로 대체: 382에폭 고정, seed 0.
 날짜: 2026-12-15 · 상태: 채택(채택 규칙은 결과 보기 전 고정) · 참고: Hamilton 외 2017 *GraphSAGE*, IBM 귀납적 GraphSAGE+(docs/tech-stack.md 참고 자료), GARG-AML 논문 표(GraphSAGE+속성 96.8 vs GARG 계열 ≤ 80)
 
 ## 상황
