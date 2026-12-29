@@ -1,5 +1,5 @@
-"""특징 표(7단계 입력). (계좌, 날짜) 한 행 = 그날 요약 6열 + 24시간·2시간 창 4열(architecture 5.2).
-건수는 전 통화, 금액은 달러만(ADR 0010).
+"""특징 표(7단계 입력). (계좌, 날짜) 한 행 = 그날 요약 6열 + 24시간·2시간 창 4열(architecture 5.2)
++ 되돌아온 돈 1열(ADR 0025). 건수는 전 통화, 금액은 달러만(ADR 0010).
 
 계산은 Trino가 하고 결과도 Trino가 Iceberg `aml.account_day_features`에 바로 쓴다(CREATE TABLE AS).
 정답(세탁 라벨)은 이 표에 없다. 학습 코드가 eval.tx_labels에서 따로 붙인다(safety 규칙).
@@ -17,7 +17,7 @@ SQL = (Path(__file__).parent / "day_features.sql").read_text()
 COLUMNS = (
     "account", "day", "cnt_out_day", "sum_out_day", "cnt_in_day", "sum_in_day",
     "n_counterparties_day", "cnt_non_usd_day",
-    "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h",
+    "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h", "roundtrip_gap_h",
 )  # fmt: skip
 
 
@@ -94,14 +94,15 @@ def expected(conn, first_day: date | None = None, days: int = 1) -> int:
 
 
 def summary(conn) -> dict:
-    """끝 검증 재료: 행 수, null 있는 행, 비율 열 범위, 날짜별 행 수 상위."""
+    """끝 검증 재료: 행 수, null 있는 행, 비율 열 범위, 되돌아온 돈이 있는 행 수."""
     nulls = " OR ".join(f"{c} IS NULL" for c in COLUMNS)
-    rows, bad, lo, hi = query(
+    rows, bad, lo, hi, back = query(
         conn,
         f"SELECT count(*), sum(CASE WHEN {nulls} THEN 1 ELSE 0 END),"
-        f" min(rapid_out_ratio_2h), max(rapid_out_ratio_2h) FROM {TABLE}",
+        " min(rapid_out_ratio_2h), max(rapid_out_ratio_2h),"
+        f" sum(CASE WHEN roundtrip_gap_h >= 0 THEN 1 ELSE 0 END) FROM {TABLE}",
     )[0]
-    return {"rows": rows, "null_rows": bad, "ratio_min": lo, "ratio_max": hi}
+    return {"rows": rows, "null_rows": bad, "ratio_min": lo, "ratio_max": hi, "roundtrip": back}
 
 
 def passed(s: dict, want: int) -> bool:

@@ -26,6 +26,7 @@ def test_window_crosses_midnight_like_flink():
     """10:A: 09-01 23:00 송금, 09-02 01:00 9,500 송금, 02:30 수금, 03:00 유로 송금.
 
     24시간 창에 전날 거래가 들고, 유로 건은 건수에만 들고 금액에는 안 든다(ADR 0010).
+    A→B(09-01 23:00)가 B→A(09-02 02:30)로 돌아왔다: 그날 두 계좌에 3.5시간, 나머지 -1(ADR 0025).
     """
     conn = features.connect()
     tx = "t_features_tx"
@@ -67,3 +68,6 @@ def test_window_crosses_midnight_like_flink():
     assert abs(a2[9] - 9500 / 9550) < 1e-5  # 2시간 창(01:00~03:00): 달러 송금 9,500 + 수금 50
     assert tuple(map(float, rows[("10:A", date(2022, 9, 1))][6:10])) == (1, 100, 0, 1.0)
     assert tuple(map(float, rows[("11:D", date(2022, 9, 2))][:6])) == (0, 0, 1, 0, 1, 1)
+    gap = {k: float(v[10]) for k, v in rows.items()}
+    back = {("10:A", date(2022, 9, 2)), ("11:B", date(2022, 9, 2))}
+    assert gap == {k: 3.5 if k in back else -1.0 for k in rows}
