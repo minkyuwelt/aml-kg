@@ -106,6 +106,7 @@
 41. 놓침 검사 바꾸기(ADR 0027, graph 프로필): `make tiers-fit` → `세탁 사건(보정 기간 / 확인: 그 뒤에 시작)` 줄의 뒤 숫자가 44, `확인 사건 중 전부 green인 사건` 0개면 끝줄 `통과`. 보정 09-08~09, 확인 09-10~. 20·21번의 09-11·09-12는 처음 값이다. 실측(12-30): 169 / 44, 놓침 0, 통과. 이어서 `make tiers` → 끝줄 `통과`.
 42. 비트코인 금액 환산(ADR 0028, query → graph 프로필): `make features-check` → `make features-sample` → `make features` → `make detect-xgb` → `make detect-xgb G=--gnn` → `make eval-hit` → `make tiers-fit`(옛 GNN). 이어서 `cp -r data/gnn data/gnn-before-btc` → `make gnn-check` → `make gnn-sample` → `make gnn` → `make detect-xgb G=--gnn` → `make eval-hit` → `make tiers-fit`. 필수는 확인 사건 놓침 0건, 적중·🟢은 기록만.
 43. 학습 입력 순서 고정(ADR 0029, graph 프로필): `make gnn` → `make detect-xgb` → `make detect-xgb G=--gnn` → `make eval-hit` → `make tiers-fit`을 **두 번** 돌려 적중·GREEN / RED·🟢·놓침이 같으면 통과. 실측(12-30, 통과): 적중 108/113, GREEN / RED 0.6429 / 0.9712, 🟢 91.3%, 놓침 0. 이어서 `make tiers` → 끝줄 `통과`.
+44. seed 5개 평균(ADR 0030, graph 프로필): `make detect-check` → 사전 점검 표에 `평균하는 모델 수(seed)` 5, `OK`. `make detect-sample` → `통과`. `make detect-xgb` → `make detect-xgb G=--gnn` → `make eval-hit` → `make tiers-fit`. 확인 사건 놓침 0건이 필수, 🟢 87.3~89.7%·적중 104~105 안이면 채택. `make gnn`은 다시 돌리지 않는다. 이어서 `make detect-xgb G=--no-graph` → `make detect-xgb G=--garg` → `make tiers-fit M=xgb_graph`(`xgb_tabular`, `xgb_garg`도) → BOUNDS를 적은 뒤 `make tiers`.
 
 ### 알아둘 것
 

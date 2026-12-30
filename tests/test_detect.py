@@ -59,9 +59,13 @@ def test_fit_and_alerts_on_toy_matrix():
     y = (x[:, 0] > 0.8).astype(np.int8)
     days = pa.array([date(2022, 9, 1 + (i % 14)) for i in range(n)], pa.date32())
     m = Matrix(pa.table({"account": [f"1:{i}" for i in range(n)], "day": days}), x, ("f0", "f1"))
-    model = xgb.fit(x[~m.is_eval], y[~m.is_eval])
-    out = xgb.alerts(model, m, "toy", 7)
+    models = xgb.fit(x[~m.is_eval], y[~m.is_eval])
+    out = xgb.alerts(models, m, "toy", 7)
+    assert [mo.get_params()["random_state"] for mo in models] == list(range(xgb.SEEDS))
+    each = [mo.predict_proba(x[m.is_eval])[:, 1] for mo in models]
+    assert len({e.tobytes() for e in each}) > 1  # seed가 다르면 점수도 다르다
+    assert np.allclose(out["score"].to_numpy(), np.mean(each, axis=0))
     assert out.num_rows == int(m.is_eval.sum()) > 0
     assert set(out.column_names) >= {"model", "account", "alert_date", "score", "evidence_ids"}
     assert all(0 <= s <= 1 for s in out["score"].to_pylist())
-    assert list(xgb.importance(model, m.columns))[0] == "f0"
+    assert list(xgb.importance(models, m.columns))[0] == "f0"
