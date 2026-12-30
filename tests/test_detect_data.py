@@ -84,3 +84,18 @@ def test_pairs_are_unique_sorted_and_without_self_loops(monkeypatch):
     assert list(zip(out[0]["a"].to_pylist(), out[0]["b"].to_pylist(), strict=True)) == [
         ("1:A", "2:B"), ("1:A", "3:C"), ("2:B", "1:A"),
     ]  # fmt: skip
+
+
+def test_gnn_members_split_one_matrix_per_gnn_seed_with_the_same_column_names():
+    cols = ("f0", "pagerank", *data.ALL_GNN_COLUMNS)
+    x = np.arange(2 * len(cols), dtype="float64").reshape(2, -1)
+    keys = pa.table(
+        {"account": ["1:A", "1:B"], "day": pa.array([date(2022, 9, 1)] * 2, pa.date32())}
+    )
+    members = data.gnn_members(data.Matrix(keys, x, cols))
+    assert len(members) == data.GNN_SEEDS and len(set(data.ALL_GNN_COLUMNS)) == 33 * data.GNN_SEEDS
+    assert data.gnn_columns(0) == data.GNN_COLUMNS and data.gnn_columns(1)[-1] == "gnn_score_s1"
+    for seed, v in enumerate(members):
+        assert v.columns == ("f0", "pagerank", *data.GNN_COLUMNS) and v.keys.equals(keys)
+        assert v.x[0, :2].tolist() == [0.0, 1.0]  # 공통 열은 그대로
+        assert v.x[0, 2] == 2 + 33 * seed  # 그 seed의 첫 GNN 열

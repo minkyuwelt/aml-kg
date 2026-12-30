@@ -4,6 +4,7 @@ xgb  XGBoost. --no-graph면 11열(xgb_tabular), 기본은 그래프 2열 추가(
      --garg면 GARG 17열까지(xgb_garg, 비교군), --gnn이면 GNN 33열까지(xgb_gnn, 기본 모델, ADR 0013).
 garg GARG-AML식 모양 특징 17열 → Neo4j Account.garg_* (ADR 0012). --check / --sample / --resume
 gnn  GraphSAGE 임베딩 32열 + 계좌 점수 → Neo4j Account.gnn_* (ADR 0013). --check/--sample/--resume
+     seed만 다른 GNN 3개를 따로 저장하고, xgb --gnn이 GNN마다 학습한 점수를 평균(ADR 0031)
      --check   특징 표·라벨·Neo4j 속성 수만 보고 끝(쓰지 않음)
      --sample  앞 10만 행으로 학습·점수까지, alerts에는 쓰지 않음
 rules 규칙 Cypher 4개(CYCLE·FAN_OUT·FAN_IN·GATHER_SCATTER) → aml.alerts model=rules (ADR 0016).
@@ -99,26 +100,29 @@ def xgb_cmd(
         laundering = labels.laundering_keys()
         y = labels.attach(m.keys, laundering)
     is_eval = m.is_eval
+    views = data.gnn_members(m) if with_gnn else [m]  # GNN seed마다 한 벌(ADR 0031)
     info = {
         "모델": name, "행(학습 / 평가)": f"{(~is_eval).sum():,} / {is_eval.sum():,}",
         "라벨 1(학습 / 평가)": f"{int(y[~is_eval].sum()):,} / {int(y[is_eval].sum()):,}",
-        "특징 열": len(m.columns), "설정": json.dumps(params) if params else "기본(xgb.PARAMS)",
-        "평균하는 모델 수(seed)": xgb.SEEDS,
+        "특징 열": len(views[0].columns),
+        "설정": json.dumps(params) if params else "기본(xgb.PARAMS)",
+        "평균하는 모델 수(XGBoost seed × GNN seed)": f"{xgb.SEEDS} × {len(views)}",
         "특징 표에 없는 세탁 사건": labels.unreachable_patterns(m.keys, laundering),
     }  # fmt: skip
     console.print(_table("사전 점검", info))
     if check_only:
         return console.print("[green]OK[/]")
     with console.status("학습 중"):
-        models = xgb.fit(m.x[~is_eval], y[~is_eval], params)
-    out = xgb.alerts(models, m, name, xgb.tx_snapshot_id())
+        parts = [(xgb.fit(v.x[~is_eval], y[~is_eval], params), v) for v in views]
+    out = xgb.mean_alerts(parts, name, xgb.tx_snapshot_id())
     score = out["score"].to_numpy()
     rows = {
         "경보 행 = 평가 행": f"{out.num_rows:,} = {int(is_eval.sum()):,}",
         "점수 범위": f"{score.min():.3f} ~ {score.max():.3f}",
         "평균 점수(라벨 1 / 0)": _means(score, y[is_eval]),
     }
-    top = list(xgb.importance(models, m.columns).items())[:5]
+    models = [one for fitted, _ in parts for one in fitted]
+    top = list(xgb.importance(models, views[0].columns).items())[:5]
     rows["중요도 상위 5(gain)"] = ", ".join(f"{k} {v:,.0f}" for k, v in top)
     if not sample:
         rows["aml.alerts"] = xgb.publish(out, name)
@@ -380,14 +384,16 @@ def gnn_cmd(check_only: Check = False, sample: Sample = False, resume: Resume = 
     with console.status("거래 쌍·특징·라벨 읽는 중"):
         driver = store.connect()
         g = gnn.build(garg.pairs(), gnn.node_features(driver), labels.laundering_keys())
-    saved = gnn.checkpoint() if resume else None
-    done = saved["epoch"] if saved else 0
+    seeds = range(data.GNN_SEEDS)
+    saved = [gnn.checkpoint(s) if resume else None for s in seeds]
+    done = [s["epoch"] if s else 0 for s in saved]
     info = {
         "계좌 / 간선(양방향)": f"{len(g.ids):,} / {g.edge_index.shape[1] // 2:,}",
         "특징 열(계좌 합 10 + 일수 + GDS 2)": g.x.shape[1],
         "라벨 1 계좌(학습 기간) / 손실에서 뺀 계좌(평가 기간 세탁)":
             f"{int(g.y.sum()):,} / {int((~g.train_mask).sum()):,}",
-        "장치": str(gnn.device()), "체크포인트 에폭 / 고정 에폭": f"{done} / {gnn.EPOCHS}",
+        "장치": str(gnn.device()), "학습할 GNN 수(seed 0부터, ADR 0031)": len(seeds),
+        "체크포인트 에폭(seed별) / 고정 에폭": f"{done} / {gnn.EPOCHS}",
     }  # fmt: skip
     console.print(_table("사전 점검", info))
     if check_only:
@@ -396,19 +402,20 @@ def gnn_cmd(check_only: Check = False, sample: Sample = False, resume: Resume = 
     if sample:
         driver.close()
         return _gnn_sample(gnn, g, t0)
+    outs, written = [], []
     with Progress(console=console) as bar:
-        task = bar.add_task("에폭", total=gnn.EPOCHS, completed=done)
-        model, epochs = gnn.fit(
-            g,
-            resume,
-            on_epoch=lambda e, loss: bar.update(
-                task, completed=e + 1, description=f"에폭 (손실 {loss:.3f})"
-            ),
-        )
-    out = gnn.embed(model, g)
-    n = gnn.write(driver, g, out)
+        task = bar.add_task("에폭", total=gnn.EPOCHS * len(seeds), completed=sum(done))
+        for seed in seeds:
+
+            def tick(epoch: int, loss: float, seed: int = seed) -> None:
+                text = f"seed {seed} 에폭 {epoch + 1} (손실 {loss:.3f})"
+                bar.update(task, advance=1, description=text)
+
+            model, _ = gnn.fit(g, resume, tick, seed)
+            outs.append(gnn.embed(model, g))
+            written.append(gnn.write(driver, g, outs[-1], data.gnn_columns(seed)))
     driver.close()
-    _gnn_finish(g, out, n, epochs, t0)
+    _gnn_finish(g, outs, written, t0)
 
 
 def _gnn_sample(gnn, g, t0: float) -> None:
@@ -416,27 +423,33 @@ def _gnn_sample(gnn, g, t0: float) -> None:
     t1 = time.time()
     gnn.train(sub, epochs=1)
     secs = time.time() - t1
-    est = secs * len(g.ids) / len(sub.ids) * gnn.EPOCHS / 60
+    est = secs * len(g.ids) / len(sub.ids) * gnn.EPOCHS * data.GNN_SEEDS / 60
     rows = {"표본 계좌 / 간선": f"{len(sub.ids):,} / {sub.edge_index.shape[1] // 2:,}",
-            "1에폭": f"{secs:,.1f}s", f"{gnn.EPOCHS}에폭 예상": f"{est:,.1f}분"}  # fmt: skip
+            "1에폭": f"{secs:,.1f}s",
+            f"{gnn.EPOCHS}에폭 × GNN {data.GNN_SEEDS}개 예상": f"{est:,.1f}분"}  # fmt: skip
     console.print(_table(f"표본 ({time.time() - t0:,.1f}s)", rows))
     console.print("[green]통과[/]")
 
 
-def _gnn_finish(g, out, n: int, epochs: int, t0: float) -> None:
-    score, y = out[:, -1], g.y.numpy()
+def _gnn_finish(g, outs: list, written: list[int], t0: float) -> None:
+    from aml_kg.detect import gnn
+
+    y = g.y.numpy()
+    scores = [out[:, -1] for out in outs]
     rows = {
-        "쓴 계좌 = 그래프 계좌": f"{n:,} = {len(g.ids):,}",
-        "학습 에폭(고정, ADR 0023)": epochs,
-        "점수 범위": f"{score.min():.3f} ~ {score.max():.3f}",
-        "평균 점수(학습 라벨 1 / 0)": _means(score, y),
-        "점수 0.5 이상 계좌": int((score >= 0.5).sum()),
+        "쓴 계좌(seed별) = 그래프 계좌": f"{written} = {len(g.ids):,}",
+        "학습 에폭(고정, ADR 0023) × GNN 수(ADR 0031)": f"{gnn.EPOCHS} × {len(outs)}",
     }
+    for seed, score in enumerate(scores):
+        rows[f"seed {seed}: 평균 점수(학습 라벨 1 / 0) · 0.5 이상 계좌"] = (
+            f"{_means(score, y)} · {(score >= 0.5).sum():,}"
+        )
     console.print(_table(f"끝 검증 ({time.time() - t0:,.1f}s)", rows))
-    ok = (
+    ok = len(outs) == data.GNN_SEEDS and all(
         n == len(g.ids)
         and 0 <= score.min() <= score.max() <= 1
         and score[y == 1].mean() > score[y == 0].mean()
+        for n, score in zip(written, scores, strict=True)
     )
     console.print("[green]통과[/]" if ok else "[red]미달[/]")
     if ok:

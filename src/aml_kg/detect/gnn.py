@@ -4,6 +4,7 @@
 숫자로 압축한다(귀납형: 학습 때 없던 계좌도 같은 식으로 임베딩). 라벨은 XGBoost와 같은 학습 기간
 (EVAL_START 이전) 세탁 계좌만 쓰고 평가 기간 세탁 계좌는 손실에서 뺀다(평가 정보 누출 방지).
 결과 임베딩 + 계좌 점수는 Neo4j Account.gnn_* 에 저장해 XGBoost 열로 붙인다(xgb_gnn).
+seed만 다른 GNN을 GNN_SEEDS개 학습한다(ADR 0031). 하나면 seed에 따라 🟢가 10%p 움직인다.
 그래프가 메모리에 다 들어가므로(계좌 42만·간선 52만) 이웃 표본 추출 없이 전체 배치로 학습한다.
 """
 
@@ -154,23 +155,28 @@ def device() -> torch.device:
     return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 
 
-def checkpoint() -> dict | None:
+def saved_path(kind: str, seed: int) -> Path:
+    """last(체크포인트)·best(끝 가중치) 파일. seed 0은 last.pt·best.pt, 나머지는 _s<seed>."""
+    return CHECKPOINT_DIR / (f"{kind}.pt" if seed == 0 else f"{kind}_s{seed}.pt")
+
+
+def checkpoint(seed: int = 0) -> dict | None:
     """이어 달릴 체크포인트 {epoch, model, opt}. 없거나 옛 형식(가중치만)이면 None."""
-    path = CHECKPOINT_DIR / "last.pt"
+    path = saved_path("last", seed)
     saved = torch.load(path) if path.exists() else {}
     return saved if "opt" in saved else None
 
 
-def fit(g: Graph, resume: bool, on_epoch=None) -> tuple[Sage, int]:
-    """seed 0으로 EPOCHS만큼 고정 학습(ADR 0023). 에폭마다 체크포인트, 끝 상태는 best.pt.
+def fit(g: Graph, resume: bool, on_epoch=None, seed: int = 0) -> tuple[Sage, int]:
+    """seed 하나로 EPOCHS만큼 고정 학습(ADR 0023). 에폭마다 체크포인트, 끝 상태는 best 파일.
 
     옵티마이저 상태까지 저장하므로 --resume으로 이어도 한 번에 돌린 것과 같은 가중치가 나온다.
     """
     CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
-    torch.manual_seed(0)
+    torch.manual_seed(seed)
     model = Sage(g.x.shape[1])
     opt = torch.optim.Adam(model.parameters(), lr=LR)
-    saved = checkpoint() if resume else None
+    saved = checkpoint(seed) if resume else None
     if saved:
         model.load_state_dict(saved["model"])
         opt.load_state_dict(saved["opt"])
@@ -179,10 +185,10 @@ def fit(g: Graph, resume: bool, on_epoch=None) -> tuple[Sage, int]:
     for epoch in range(start, EPOCHS):
         loss = _step(model, opt, loss_fn, g)
         state = {"epoch": epoch + 1, "model": model.state_dict(), "opt": opt.state_dict()}
-        torch.save(state, CHECKPOINT_DIR / "last.pt")
+        torch.save(state, saved_path("last", seed))
         if on_epoch:
             on_epoch(epoch, loss)
-    torch.save(model.state_dict(), CHECKPOINT_DIR / "best.pt")
+    torch.save(model.state_dict(), saved_path("best", seed))
     return model, max(start, EPOCHS)
 
 
@@ -196,9 +202,9 @@ def _step(model: Sage, opt, loss_fn, g: Graph) -> float:
     return float(loss.detach())
 
 
-def write(driver, g: Graph, out: np.ndarray, chunk: int = 10_000) -> int:
-    """Neo4j Account에 gnn_* 속성(COLUMNS)으로. 계좌 수를 돌려준다."""
-    rows = [{"id": a, "props": dict(zip(COLUMNS, map(float, r), strict=True))}
+def write(driver, g: Graph, out: np.ndarray, columns=COLUMNS, chunk: int = 10_000) -> int:
+    """Neo4j Account에 gnn_* 속성(columns)으로. 계좌 수를 돌려준다."""
+    rows = [{"id": a, "props": dict(zip(columns, map(float, r), strict=True))}
             for a, r in zip(g.ids, out, strict=True)]  # fmt: skip
     for start in range(0, len(rows), chunk):
         driver.execute_query(WRITE, rows=rows[start : start + chunk])

@@ -95,6 +95,21 @@ def test_fit_resumes_from_checkpoint(tmp_path, monkeypatch):
     assert np.array_equal(gnn.embed(resumed, g), gnn.embed(straight, g))
 
 
+def test_fit_keeps_each_seed_in_its_own_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(gnn, "CHECKPOINT_DIR", tmp_path)
+    monkeypatch.setattr(gnn, "EPOCHS", 3)
+    ids, pairs, x, positives = toy()
+    g = gnn.make_graph(ids, pairs, x, positives)
+    zero, _ = gnn.fit(g, resume=False)
+    one, _ = gnn.fit(g, resume=False, seed=1)
+    assert (tmp_path / "best.pt").exists() and (tmp_path / "best_s1.pt").exists()
+    assert not np.array_equal(gnn.embed(zero, g), gnn.embed(one, g))
+    again, _ = gnn.fit(g, resume=True)  # seed 1을 돌린 뒤에도 seed 0의 체크포인트가 남아 있다
+    assert gnn.checkpoint(1)["epoch"] == 3 and np.array_equal(
+        gnn.embed(again, g), gnn.embed(zero, g)
+    )
+
+
 def test_fit_ignores_old_checkpoints_and_matches_the_scored_candidate(tmp_path, monkeypatch):
     from aml_kg.detect import stop_eval
 
