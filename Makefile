@@ -144,7 +144,7 @@ gds-sample: ## GDS 미리 보기: 투영 + 크기 상위 5 커뮤니티·PageRan
 gds: ## GDS 본 실행: Louvain → Account.community, PageRank → Account.pagerank. 거래 적재 뒤
 	uv run --extra graph aml-graph gds
 
-features-check: ## 특징 표 사전 점검: 거래 표 행 수·날짜·달러 비율·기존 표 (쓰지 않음). query 프로필 필요
+features-check: ## 특징 표 사전 점검: 거래 표 행 수·날짜·금액 열에 드는 비율·기존 표 (쓰지 않음). query 프로필 필요
 	uv run --extra lake aml-features build --check
 
 features-sample: ## 특징 표 표본: 첫 날짜 하루만 만들어 끝 검증·전체 예상 시간
