@@ -103,21 +103,22 @@ def xgb_cmd(
         "모델": name, "행(학습 / 평가)": f"{(~is_eval).sum():,} / {is_eval.sum():,}",
         "라벨 1(학습 / 평가)": f"{int(y[~is_eval].sum()):,} / {int(y[is_eval].sum()):,}",
         "특징 열": len(m.columns), "설정": json.dumps(params) if params else "기본(xgb.PARAMS)",
+        "평균하는 모델 수(seed)": xgb.SEEDS,
         "특징 표에 없는 세탁 사건": labels.unreachable_patterns(m.keys, laundering),
     }  # fmt: skip
     console.print(_table("사전 점검", info))
     if check_only:
         return console.print("[green]OK[/]")
     with console.status("학습 중"):
-        model = xgb.fit(m.x[~is_eval], y[~is_eval], params)
-    out = xgb.alerts(model, m, name, xgb.tx_snapshot_id())
+        models = xgb.fit(m.x[~is_eval], y[~is_eval], params)
+    out = xgb.alerts(models, m, name, xgb.tx_snapshot_id())
     score = out["score"].to_numpy()
     rows = {
         "경보 행 = 평가 행": f"{out.num_rows:,} = {int(is_eval.sum()):,}",
         "점수 범위": f"{score.min():.3f} ~ {score.max():.3f}",
         "평균 점수(라벨 1 / 0)": _means(score, y[is_eval]),
     }
-    top = list(xgb.importance(model, m.columns).items())[:5]
+    top = list(xgb.importance(models, m.columns).items())[:5]
     rows["중요도 상위 5(gain)"] = ", ".join(f"{k} {v:,.0f}" for k, v in top)
     if not sample:
         rows["aml.alerts"] = xgb.publish(out, name)

@@ -65,8 +65,8 @@ def attach(m: Matrix, ids: list[str], out: np.ndarray) -> Matrix:
 def alerts_for(m: Matrix, y: np.ndarray, step: int = 1) -> pa.Table:
     """학습 기간 행(step번째마다)으로 XGBoost를 맞춰 평가 기간 경보 표를 만든다. 쓰지 않는다."""
     train = ~m.is_eval
-    model = xgb.fit(m.x[train][::step], y[train][::step])
-    return xgb.alerts(model, m, MODEL, xgb.tx_snapshot_id())
+    models = xgb.fit(m.x[train][::step], y[train][::step])
+    return xgb.alerts(models, m, MODEL, xgb.tx_snapshot_id())
 
 
 def score(alerts: pa.Table, exam: Exam) -> dict:
