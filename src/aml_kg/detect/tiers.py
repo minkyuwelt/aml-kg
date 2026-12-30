@@ -19,8 +19,8 @@ from aml_kg.eval.split import CHECK_START, EVAL_START
 
 # model → (GREEN, RED). `tiers --fit` 출력을 옮겨 적는다
 BOUNDS: dict[str, tuple[float, float]] = {
-    # 비트코인 환산(ADR 0028) + 학습 입력 순서 고정(ADR 0029) 뒤 다시 맞춘 값. 확인 사건 놓침은 넷 다 0.
-    # 실측: docs/runs/2026-12-30-stable-order-mac.md. seed를 바꾸면 🟢가 80~91%로 움직인다(같은 기록)
+    # 비트코인 환산(ADR 0028) + 학습 입력 순서 고정(ADR 0029) 뒤 다시 맞춘 값. 놓침은 넷 다 0.
+    # 실측: docs/runs/2026-12-30-stable-order-mac.md. seed를 바꾸면 🟢가 80~91%로 움직인다
     "xgb_graph": (0.2847, 0.9623),  # 기준선. 🟢 74.5%
     "xgb_tabular": (0.2866, 0.9667),  # 🟢 67.6%
     "xgb_garg": (0.1749, 0.9612),  # 🟢 67.6%, 사건 331이 GREEN을 끌어내림. 기본 모델 아님
