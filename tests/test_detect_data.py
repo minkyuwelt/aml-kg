@@ -51,6 +51,24 @@ def test_load_rows_are_sorted_by_account_and_day_whatever_the_input_order(monkey
     assert a.is_eval.tolist() == [False, True, False]
 
 
+def test_sample_is_spread_over_sorted_rows_not_the_first_rows(monkeypatch):
+    # 파일에는 평가 기간 행이 먼저 놓여 있다. 앞 2행을 자르면 학습 기간 행이 없다
+    n = 10
+    table = pa.table(
+        {
+            "account": [f"1:{i:02d}" for i in range(n)],
+            "day": pa.array([date(2022, 9, 9)] * 5 + [date(2022, 9, 1)] * 5, pa.date32()),
+            **dict.fromkeys(data.TABLE_COLUMNS, [0.0] * n),
+        }
+    )
+    monkeypatch.setattr(data.lake, "read", lambda *a, **k: table)
+    a, b = data.load(with_graph=False, limit=2), data.load(with_graph=False, limit=2)
+    assert a.keys["account"].to_pylist() == ["1:00", "1:09"]  # 정렬한 뒤 처음과 끝
+    assert a.is_eval.tolist() == [True, False]
+    assert a.keys.equals(b.keys)
+    assert data.load(with_graph=False, limit=99).keys.num_rows == n
+
+
 def test_pairs_are_unique_sorted_and_without_self_loops(monkeypatch):
     def tx(order: list[int]) -> pa.Table:
         rows = [("02", "B", "01", "A"), ("01", "A", "02", "B"), ("01", "A", "01", "A"),
