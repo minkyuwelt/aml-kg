@@ -10,7 +10,7 @@ from aml_kg.detect import labels, tiers
 
 
 def alerts() -> pa.Table:
-    # 보정 기간(09-08~11) 경보 4건, 확인 기간(09-12~) 경보 3건
+    # 보정 기간(09-08~09) 경보 2건, 그 뒤(09-10~) 경보 5건
     days = [date(2022, 9, 8), date(2022, 9, 9), date(2022, 9, 10), date(2022, 9, 11),
             date(2022, 9, 12), date(2022, 9, 13), date(2022, 9, 15)]  # fmt: skip
     return pa.table(
@@ -25,8 +25,8 @@ def alerts() -> pa.Table:
 
 
 def laundering() -> pa.Table:
-    # 사건 1: 1:A 09-08(0.9) + 1:C 09-10(0.2) → 최고 0.9 · 사건 2: 1:B 09-09 → 0.5 (보정)
-    # 사건 3: 1:E 09-12(0.7) + 1:G 09-15(0.03) → 확인 · 사건 4: 1:F 09-13(0.1) → 확인
+    # 사건 1: 1:A 09-08(0.9) + 꼬리 1:C 09-10(0.2) → 보정 최고 0.9 · 사건 2: 1:B 09-09 → 0.5 (보정)
+    # 사건 3: 1:E 09-12(0.7) + 1:G 09-15(0.03) · 사건 4: 1:F 09-13(0.1) → 둘 다 확인 사건
     return pa.table(
         {
             "pattern_id": pa.array([1, 1, 2, 3, 3, 4], pa.int32()),
@@ -37,7 +37,7 @@ def laundering() -> pa.Table:
                     date(2022, 9, 10),
                     date(2022, 9, 9),
                     date(2022, 9, 12),
-                    date(1522, 9, 20),
+                    date(2022, 9, 15),
                     date(2022, 9, 13),
                 ],
                 pa.date32(),
@@ -66,9 +66,11 @@ def test_assign_and_missed_events():
         "green",
         "green",
     ]
-    assert tiers.missed_events(tiered, laundering()) == [
-        4
-    ]  # 사건 4(0.1)만 전부 green, 사건 3은 0.7로 잡힘
+    # 확인 사건은 3·4. 사건 4(0.1)만 전부 green, 사건 3은 0.7로 잡힘
+    assert tiers.check_events(laundering()) == {3, 4}
+    assert tiers.missed_events(tiered, laundering()) == [4]
+    # 사건 1은 보정 기간에 0.9로 잡혔고 09-10의 꼬리(0.2)만 green: 놓침이 아니라 참고 숫자
+    assert tiers.green_tails(tiered, laundering()) == [1]
     assert tiers.summary(tiered)["green"] == 4
 
 

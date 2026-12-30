@@ -235,11 +235,11 @@ def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
             f"BOUNDS에 '{model}'이 없다. `aml-detect tiers --fit --model {model}` 뒤 적는다"
         )
     n_calib = tiers.events_between(laundering, EVAL_START.date(), CHECK_START.date())
-    n_check = tiers.events_between(laundering, CHECK_START.date())
+    n_check = len(tiers.check_events(laundering))
     info = {
         "모델": model, "🟢 판단": f"{model}·{second} 중 높은 점수" if second else "자기 점수",
         "경보(보정 / 확인)": _calib_check(alerts),
-        "세탁 사건(보정 / 확인)": f"{n_calib:,} / {n_check:,}",
+        "세탁 사건(보정 기간 / 확인: 그 뒤에 시작)": f"{n_calib:,} / {n_check:,}",
         "보정 기간 예산(라벨 1 거래 × 1)": budget,
         "GREEN / RED": f"{bounds[0]:.4f} / {bounds[1]:.4f}{' (BOUNDS에 적을 값)' if fit else ''}",
     }  # fmt: skip
@@ -251,12 +251,14 @@ def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
     )
     counts = tiers.summary(tiered)
     missed = tiers.missed_events(tiered, laundering)
+    tails = tiers.green_tails(tiered, laundering)
     n = tiered.num_rows
     rows = {f"🟢 green ({counts['green'] / n:.1%})": counts["green"],
             f"🟡 yellow ({counts['yellow'] / n:.1%})": counts["yellow"],
             f"🔴 red ({counts['red'] / n:.1%})": counts["red"],
             "green 중 재검토 표본(5%)": counts["review"],
-            "확인 기간 전부 green인 세탁 사건": f"{len(missed)}개 {missed[:10] or ''}"}  # fmt: skip
+            "확인 사건 중 전부 green인 사건": f"{len(missed)}개 {missed[:10] or ''}",
+            "참고: 보정 사건 중 꼬리만 green": f"{len(tails)}개"}  # fmt: skip
     if fit:
         rows["참고: 놓침 1 / 2건 허용 시 GREEN(🟢 비율)"] = " / ".join(
             f"{g:.3f} ({s:.0%})"
@@ -271,7 +273,7 @@ def tiers_cmd(model: ModelName = DEFAULT_MODEL, fit: Fit = False) -> None:
     enough = min(n_calib, n_check) >= tiers.MIN_EVENTS
     if not enough:
         console.print(
-            f"[red]미달: 보정·확인 세탁 사건 {tiers.MIN_EVENTS}개 미만. CHECK_START를 다시 본다[/]"
+            f"[red]미달: 보정·확인 사건 {tiers.MIN_EVENTS}개 미만. CHECK_START를 다시 본다[/]"
         )
     else:
         console.print(
@@ -295,7 +297,7 @@ def _counted_margin_rows(judge, laundering) -> dict:
     return {
         "보정 기간 바닥 사건 3개(번호 점수)": ", ".join(f"{i} {v:.4f}" for i, v in bottom),
         "지금 여유 / 센 여유(1 - 최저/둘째, ADR 0024)": f"{tiers.MARGIN:.3f} / {margin:.3f}",
-        "센 여유로 GREEN(🟢 비율) / 확인 기간 놓침": f"{green:.4f} ({share:.1%}) / {len(missed)}개",
+        "센 여유로 GREEN(🟢 비율) / 확인 사건 놓침": f"{green:.4f} ({share:.1%}) / {len(missed)}개",
     }
 
 

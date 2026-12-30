@@ -72,7 +72,7 @@ def alerts_for(m: Matrix, y: np.ndarray, step: int = 1) -> pa.Table:
 def score(alerts: pa.Table, exam: Exam) -> dict:
     """주 표 적중(걸침 제외·2배 예산)과 🟢 비율. GREEN은 `tiers --fit`과 같은 계산으로 다시 맞춘다.
 
-    확인 기간에 전부 green인 세탁 사건이 있으면 🟢를 켤 수 없으므로 비율은 0이다.
+    확인 사건(CHECK_START부터 시작) 중 전부 green인 사건이 있으면 🟢를 켤 수 없으므로 비율은 0이다.
     """
     main = hit_rate.report(exam.split, alerts, exam.days)["main"][-1]
     judge = tiers.judged(alerts, exam.second)
