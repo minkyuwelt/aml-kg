@@ -76,17 +76,24 @@ def gnn_features(driver) -> pa.Table:
     return pa.table({"account": [r["id"] for r in rows], **cols})
 
 
+ORDER = [("account", "ascending"), ("day", "ascending")]
+
+
 def load(
     with_graph: bool, limit: int = 0, with_garg: bool = False, with_gnn: bool = False
 ) -> Matrix:
-    """특징 표(+그래프 속성 +GARG/GNN 속성)를 행렬로. limit > 0이면 앞 N행(표본).
+    """특징 표(+그래프 속성 +GARG/GNN 속성)를 행렬로. limit > 0이면 표본 N행.
+
+    표본은 (account, day) 순으로 놓고 같은 간격으로 뽑는다. 앞 N행을 자르면 파일에 놓인 순서에 따라
+    학습 기간 행이 하나도 안 뽑힐 수 있다(특징 표를 다시 만든 뒤 표본이 0 / 100,000이 된 일).
 
     행은 (account, day) 순이다. 조인은 돌릴 때마다 행 순서가 달라서, 정렬하지 않으면 같은 seed로도
     XGBoost가 다른 행을 뽑아 다른 모델이 된다(ADR 0029).
     """
     feats = lake.read("aml", TABLE)
-    if limit:
-        feats = feats.slice(0, limit)
+    if 0 < limit < feats.num_rows:
+        picks = np.linspace(0, feats.num_rows - 1, limit).astype(np.int64)
+        feats = feats.sort_by(ORDER).take(picks)
     columns = TABLE_COLUMNS
     if with_graph:
         driver = store.connect()
@@ -108,7 +115,7 @@ def load(
                 raise SystemExit("Neo4j에 gnn_score가 없다. `make gnn`을 먼저")
             feats = feats.join(gnn, "account", join_type="left outer")
             columns += GNN_COLUMNS
-    feats = feats.sort_by([("account", "ascending"), ("day", "ascending")])
+    feats = feats.sort_by(ORDER)
     x = np.column_stack(
         [feats[c].to_numpy(zero_copy_only=False).astype("float64") for c in columns]
     )
