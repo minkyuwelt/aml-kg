@@ -31,10 +31,9 @@ BOUNDS: dict[str, tuple[float, float]] = {
 SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}
 KEY = ["account", "alert_date"]
 # GREEN = 보정 기간 사건별 최고 점수의 최솟값 × (1 - MARGIN)
-# 센 값: 최저 사건(335, 0.4792)이 둘째(367, 0.5955)보다 19.5% 낮았다 → 올림 0.20(ADR 0024,
-# docs/runs/2026-12-29-green-margin-mac.md). 처음 넣은 값은 0.10
-# ADR 0025 뒤 다시 센 값은 0.306(최저 367, 둘째 280)이지만 0.20을 유지한다(ADR 0025 덧붙임)
-MARGIN = 0.20
+# 센 값(ADR 0024): 보정 기간(09-08~09) 최저 사건(291, 0.6294)이 둘째(305, 0.7992)보다 21.2% 낮았다
+# → 올림 0.22(docs/runs/2026-12-30-fx-convert-mac.md). 처음 값 0.10, 그다음 0.20(센 값 0.195)
+MARGIN = 0.22
 REVIEW_ONE_IN = 20  # green 20건에 1건(5%) 재검토
 MIN_EVENTS = 10  # 보정 기간 사건·확인 사건 각각 이보다 적으면 경계를 믿지 않는다
 TIERS = ("green", "yellow", "red")
