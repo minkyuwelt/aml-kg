@@ -17,16 +17,16 @@ import pyarrow.compute as pc
 
 from aml_kg.eval.split import CHECK_START, EVAL_START
 
-# model → (GREEN, RED). `tiers --fit` 출력을 옮겨 적는다. 실측: docs/runs/2026-12-11-tiers-mac.md
+# model → (GREEN, RED). `tiers --fit` 출력을 옮겨 적는다
 BOUNDS: dict[str, tuple[float, float]] = {
-    # 외화 환산(ADR 0026) + GNN 다시 학습 + 새 놓침 검사(ADR 0027, 보정 09-08~09) + MARGIN 0.22.
-    # 실측: docs/runs/2026-12-30-fx-convert-mac.md. 그 전 값은 ADR 0025 덧붙임에 있다
-    "xgb_graph": (0.3878, 0.9628),  # 기준선. 🟢 81.6%지만 확인 사건 335를 놓쳐 혼자서는 🟢 꺼짐
-    "xgb_tabular": (0.2967, 0.9665),  # 🟢 68.8%, 확인 사건 놓침 0
-    "xgb_garg": (0.3181, 0.9616),  # 🟢 81.0%지만 확인 사건 335를 놓쳐 🟢 꺼짐. 기본 모델 아님
+    # 비트코인 환산(ADR 0028) + 학습 입력 순서 고정(ADR 0029) 뒤 다시 맞춘 값. 놓침은 넷 다 0.
+    # 실측: docs/runs/2026-12-30-stable-order-mac.md. seed를 바꾸면 🟢가 80~91%로 움직인다
+    "xgb_graph": (0.2847, 0.9623),  # 기준선. 🟢 74.5%
+    "xgb_tabular": (0.2866, 0.9667),  # 🟢 67.6%
+    "xgb_garg": (0.1749, 0.9612),  # 🟢 67.6%, 사건 331이 GREEN을 끌어내림. 기본 모델 아님
     # 기본 모델(GNN 382에폭 고정, ADR 0023). GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022)
-    # 🟢 84.9%, 확인 사건 44개 놓침 0. 환산 전에는 0.4467(77.4%, 옛 검사)
-    "xgb_gnn": (0.4910, 0.9708),
+    # 🟢 91.3%, 적중 108/113. 그 전 값은 0.4910(84.9%, 순서 고정 전)
+    "xgb_gnn": (0.6429, 0.9712),
 }
 # model → 🟢를 함께 판단하는 모델. 둘 다 GREEN 아래여야 green(ADR 0022)
 SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}
