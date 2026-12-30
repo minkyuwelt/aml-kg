@@ -1,5 +1,5 @@
 """특징 표(7단계 입력). (계좌, 날짜) 한 행 = 그날 요약 6열 + 24시간·2시간 창 4열(architecture 5.2)
-+ 되돌아온 돈 1열(ADR 0025). 건수는 전 통화(ADR 0010), 금액은 달러로 환산(ADR 0026, 비트코인은 0).
++ 되돌아온 돈 1열(ADR 0025). 건수는 전 통화(ADR 0010), 금액은 달러로 환산(ADR 0026·0028).
 
 계산은 Trino가 하고 결과도 Trino가 Iceberg `aml.account_day_features`에 바로 쓴다(CREATE TABLE AS).
 정답(세탁 라벨)은 이 표에 없다. 학습 코드가 eval.tx_labels에서 따로 붙인다(safety 규칙).
@@ -23,12 +23,14 @@ COLUMNS = (
 
 # 1 외화 = 몇 달러. 데이터의 환전 거래에서 센 값(달러가 낀 환전의 중앙값). 환전 72,133건의 99.93%가
 # 0.1% 안에서 맞는다(docs/runs/2026-12-30-fx-rates-mac.md). 실제 2022-09 환율과 다르다.
-# 비트코인은 없다: 금액 0(ADR 0026)
+# 비트코인: 원본 CSV(소수 6자리)의 0.1개 이상 환전 19건이 모두 0.1% 안(ADR 0028,
+# docs/runs/2026-12-30-btc-rate-mac.md). 거래 표 금액이 소수 2자리라 한 건에 최대 59달러 어긋난다
 RATES = {
     "US Dollar": "1", "Euro": "1.17178", "Yuan": "0.149307", "UK Pound": "1.29166",
     "Swiss Franc": "1.0929", "Rupee": "0.0136158", "Yen": "0.00948767", "Ruble": "0.0128528",
     "Shekel": "0.296121", "Canadian Dollar": "0.757978", "Australian Dollar": "0.707814",
     "Mexican Peso": "0.0472968", "Saudi Riyal": "0.266588", "Brazil Real": "0.177101",
+    "Bitcoin": "11881.95",
 }  # fmt: skip
 
 

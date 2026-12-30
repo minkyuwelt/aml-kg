@@ -130,7 +130,7 @@ flowchart LR
 | `kyc_system_entities` | `entity_id` | — | country·direct 주체. 원본 이름, 합성 없음(ADR 0008) |
 | `sanctions` | `entity_id` | — | OpenSanctions `sanctions` 데이터셋의 Person·Company·Organization(target만). caption·생년·국적 첫 값·snapshot. `make sanctions` |
 | `sanction_names` | `(entity_id, name)` | — | 엔티티의 이름 1개 1행, kind = name/alias/weakAlias. 매칭은 이 표에 |
-| `account_day_features` | `(account, day)` | `day` | 7단계 입력(문제지). 그날 요약 6열(보낸·받은 건수·금액, 상대 계좌 수, 달러 외 건수) + 24시간·2시간 창 4열(`acct.features`와 같은 정의, 그날 마지막 거래 시점 값). 건수는 전 통화(ADR 0010), 금액은 데이터에서 센 환율표로 달러 환산(비트코인은 0. ADR 0026). + `roundtrip_gap_h`(보낸 돈이 72시간 안에 돌아온 날, 걸린 시간. 없으면 −1. ADR 0025). 라벨 없음. Trino가 계산해 바로 씀. `make features` |
+| `account_day_features` | `(account, day)` | `day` | 7단계 입력(문제지). 그날 요약 6열(보낸·받은 건수·금액, 상대 계좌 수, 달러 외 건수) + 24시간·2시간 창 4열(`acct.features`와 같은 정의, 그날 마지막 거래 시점 값). 건수는 전 통화(ADR 0010), 금액은 데이터에서 센 환율표로 달러 환산(ADR 0026, 비트코인은 ADR 0028). + `roundtrip_gap_h`(보낸 돈이 72시간 안에 돌아온 날, 걸린 시간. 없으면 −1. ADR 0025). 라벨 없음. Trino가 계산해 바로 씀. `make features` |
 | `name_matches` | `(customer_id, sanction_id)` | — | 6단계 결과: 고객 ↔ 제재 엔티티 쌍의 `probability`, `match_weight`, `explanation`("이름 완전 일치 +16.0, 생년 다름 -1.2, …"). 확률 ≥ 0.3만, 쌍당 1행. 가중치는 `data/match/model.json`. `make match` (ADR 0019) |
 | `alerts` | `(model, account, alert_date)` | — | 평가 기간 (계좌, 날짜)마다 `score`, `tier`(green/yellow/red, `aml-detect tiers`가 코드 상수 경계로 채움, ADR 0011. 기본 모델의 green은 기준선 점수도 GREEN 아래일 때만, ADR 0022), `evidence_ids`(행 `feat:계좌:날짜` + 기여 상위 3열), `snapshot_id`(거래 표 스냅샷). `model`별로 덮어씀(`xgb_tabular` 11열 / `xgb_graph` 13열 기준선 / `xgb_garg` 30열 / **`xgb_gnn` 46열 기본 모델**, ADR 0013). ADR 0007 |
 | `str_drafts` | `draft_id` | — | 초안 본문, 인용 ID, `status: draft/approved/rejected` |
