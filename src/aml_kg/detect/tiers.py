@@ -19,13 +19,14 @@ from aml_kg.eval.split import CHECK_START, EVAL_START
 
 # model → (GREEN, RED). `tiers --fit` 출력을 옮겨 적는다. 실측: docs/runs/2026-12-11-tiers-mac.md
 BOUNDS: dict[str, tuple[float, float]] = {
-    # 되돌아온 돈 열(ADR 0025)을 넣고 다시 학습한 값. 실측: docs/runs/2026-12-30-roundtrip-mac.md
-    "xgb_graph": (0.3432, 0.9561),  # 기준선. 🟢 73.1%. 열을 넣기 전에는 0.1719
-    "xgb_tabular": (0.2516, 0.9641),  # 🟢 51.7%, 확인 기간 놓침 0(열을 넣기 전에는 2건)
-    "xgb_garg": (0.1668, 0.9600),  # 🟢 60.7%, 사건 367이 GREEN을 끌어내림. 기본 모델 아님
+    # 외화 환산(ADR 0026) + GNN 다시 학습 + 새 놓침 검사(ADR 0027, 보정 09-08~09) + MARGIN 0.22.
+    # 실측: docs/runs/2026-12-30-fx-convert-mac.md. 그 전 값은 ADR 0025 덧붙임에 있다
+    "xgb_graph": (0.3878, 0.9628),  # 기준선. 🟢 81.6%지만 확인 사건 335를 놓쳐 혼자서는 🟢 꺼짐
+    "xgb_tabular": (0.2967, 0.9665),  # 🟢 68.8%, 확인 사건 놓침 0
+    "xgb_garg": (0.3181, 0.9616),  # 🟢 81.0%지만 확인 사건 335를 놓쳐 🟢 꺼짐. 기본 모델 아님
     # 기본 모델(GNN 382에폭 고정, ADR 0023). GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022)
-    # 🟢 77.4%. 열을 넣기 전에는 0.3834(72.7%)
-    "xgb_gnn": (0.4467, 0.9667),
+    # 🟢 84.9%, 확인 사건 44개 놓침 0. 환산 전에는 0.4467(77.4%, 옛 검사)
+    "xgb_gnn": (0.4910, 0.9708),
 }
 # model → 🟢를 함께 판단하는 모델. 둘 다 GREEN 아래여야 green(ADR 0022)
 SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}
