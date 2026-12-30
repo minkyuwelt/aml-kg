@@ -3,7 +3,8 @@
 학습 = ts < EVAL_START, 평가 = 그 이후 전부(09-18 꼬리 포함). 사건은 평가 기간에 라벨 1 거래가
 하나라도 있으면 평가 사건이고, 양쪽에 다 있으면 "걸친 사건"으로 따로 센다.
 경보 예산 N = 평가 기간 라벨 1 거래 수 × BUDGET_MULTIPLIERS(기본 2배, 나머지는 보조 표).
-구간 경계(ADR 0011)는 평가 기간 앞쪽(보정, < CHECK_START)에서 정하고 뒤쪽(확인)에서 놓침 0을 본다.
+구간 경계(ADR 0011)는 평가 기간 앞쪽(보정, < CHECK_START)에서 정하고,
+CHECK_START부터 새로 시작한 사건(확인)에서 놓침 0을 본다(ADR 0027).
 """
 
 from dataclasses import dataclass
@@ -13,8 +14,10 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 EVAL_START = datetime(2022, 9, 8)
-# 8단계: 보정 09-08~11(거래의 99.9%) / 확인 09-12~(꼬리 거래 1,108건, 그 안의 세탁 사건 72개)
-CHECK_START = datetime(2022, 9, 12)
+# 8단계: 보정 09-08~09 / 확인 09-10~. 규칙: 평가 기간에 시작한 사건이 경계 앞뒤로 각각 40개 이상인
+# 가장 늦은 날(69 / 44개, ADR 0027, docs/runs/2026-12-30-check-split-mac.md).
+# 처음 값은 09-12였다(그 뒤에 시작한 사건 5개)
+CHECK_START = datetime(2022, 9, 10)
 BUDGET_MULTIPLIERS = (0.5, 1, 2, 4)
 MAIN_BUDGET = 2
 DEFAULT_MODEL = "xgb_gnn"  # 채택 규칙(ADR 0012 6항) 통과로 교체(ADR 0013). 전은 xgb_graph

@@ -1,8 +1,9 @@
 """세 구간 경계(8단계, ADR 0011). score < GREEN → green(자동 종결), ≥ RED → red, 사이 → yellow.
 
 경계는 코드 상수 BOUNDS. 값은 보정 기간(EVAL_START ≤ 날짜 < CHECK_START)에서 `tiers --fit`이
-계산해 출력하고 사람이 옮겨 적는다. 확인 기간(CHECK_START 이후) 세탁 사건 중 경보가 전부 green인
-사건이 하나라도 있으면 통과가 아니다. 데이터나 모델 출력이 BOUNDS를 바꾸는 경로는 없다(safety.md).
+계산해 출력하고 사람이 옮겨 적는다. CHECK_START부터 새로 시작한 세탁 사건(확인 사건) 중
+경보가 전부 green인 사건이 하나라도 있으면 통과가 아니다(ADR 0027).
+데이터나 모델 출력이 BOUNDS를 바꾸는 경로는 없다(safety.md).
 green 중 REVIEW_ONE_IN건에 하나는 재검토 표본(계좌:날짜 해시, 재현 가능)으로 조사관 큐에 섞는다.
 SECOND에 있는 모델은 🟢만 두 모델 점수 중 높은 쪽으로 판단한다(ADR 0022). 🔴·순위는 자기 점수.
 """
@@ -35,7 +36,7 @@ KEY = ["account", "alert_date"]
 # ADR 0025 뒤 다시 센 값은 0.306(최저 367, 둘째 280)이지만 0.20을 유지한다(ADR 0025 덧붙임)
 MARGIN = 0.20
 REVIEW_ONE_IN = 20  # green 20건에 1건(5%) 재검토
-MIN_EVENTS = 10  # 보정·확인 기간 각각 세탁 사건이 이보다 적으면 경계를 믿지 않는다
+MIN_EVENTS = 10  # 보정 기간 사건·확인 사건 각각 이보다 적으면 경계를 믿지 않는다
 TIERS = ("green", "yellow", "red")
 
 
@@ -122,17 +123,36 @@ def assign(
     return pa.array(np.array(TIERS)[idx], pa.string())
 
 
-def missed_events(alerts: pa.Table, days: pa.Table) -> list[int]:
-    """확인 기간 세탁 사건 중 경보가 전부 green인(또는 경보가 없는) 사건 번호. 0개여야 통과."""
-    check_days = days.filter(
-        pc.and_(
-            pc.is_valid(days["pattern_id"]),
-            pc.greater_equal(days["day"], pa.scalar(CHECK_START.date(), pa.date32())),
-        )
+def _events(days: pa.Table, cond: pa.Array) -> set[int]:
+    return set(pc.unique(days.filter(cond)["pattern_id"]).to_pylist()) - {None}
+
+
+def check_events(days: pa.Table) -> set[int]:
+    """확인 사건: 첫 세탁 거래가 CHECK_START 이후인 사건. 경계를 정할 때 보지 않은 사건이다."""
+    check = pa.scalar(CHECK_START.date(), pa.date32())
+    return _events(days, pc.greater_equal(days["day"], check)) - _events(
+        days, pc.less(days["day"], check)
     )
-    events = set(pc.unique(check_days["pattern_id"]).to_pylist())
-    seen = alerts.filter(pc.not_equal(alerts["tier"], "green"))
-    return sorted(events - set(event_best(seen, check_days)))
+
+
+def _not_green(alerts: pa.Table, days: pa.Table) -> set[int]:
+    return set(event_best(alerts.filter(pc.not_equal(alerts["tier"], "green")), days))
+
+
+def missed_events(alerts: pa.Table, days: pa.Table) -> list[int]:
+    """확인 사건 중 경보가 전부 green인(또는 경보가 없는) 사건 번호. 0개여야 통과."""
+    return sorted(check_events(days) - _not_green(alerts, days))
+
+
+def green_tails(alerts: pa.Table, days: pa.Table) -> list[int]:
+    """참고용: 보정 기간에 시작해 CHECK_START를 넘긴 사건 중, 넘긴 뒤의 경보가 전부 green인 사건.
+
+    사건 전체로는 보정 기간에 잡힌 것이라 놓침이 아니다(ADR 0027). 꼬리가 조용히 닫히는 수를 본다.
+    """
+    check = pa.scalar(CHECK_START.date(), pa.date32())
+    late = days.filter(pc.greater_equal(days["day"], check))
+    tails = _events(late, pc.is_valid(late["pattern_id"])) - check_events(days)
+    return sorted(tails - _not_green(alerts, late))
 
 
 def is_review_sample(account: str, day: date) -> bool:
