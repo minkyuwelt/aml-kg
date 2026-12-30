@@ -21,11 +21,19 @@ def test_passed_needs_exact_rows_no_nulls_ratio_in_unit_interval():
     assert not features.passed({"rows": 0, "null_rows": 0, "ratio_min": 0, "ratio_max": 0}, 0)
 
 
+def test_usd_expression_converts_known_currencies_and_zeroes_the_rest():
+    sql = features.usd("amount_paid", "currency_paid")
+    assert "WHEN 'Euro' THEN 1.17178" in sql and "WHEN 'US Dollar' THEN 1 " in sql
+    assert "Bitcoin" not in sql and sql.endswith("ELSE 0 END AS DECIMAL(18, 2))")
+    assert len(features.RATES) == 14
+
+
 @pytest.mark.integration
 def test_window_crosses_midnight_like_flink():
-    """10:A: 09-01 23:00 송금, 09-02 01:00 9,500 송금, 02:30 수금, 03:00 유로 송금.
+    """10:A: 09-01 23:00 송금, 09-02 01:00 9,500 송금, 02:30 수금, 03:00 8,000유로·0.5비트코인 송금.
 
-    24시간 창에 전날 거래가 들고, 유로 건은 건수에만 들고 금액에는 안 든다(ADR 0010).
+    24시간 창에 전날 거래가 든다. 유로는 달러로 환산돼(8,000 × 1.17178 = 9,374.24) 금액과
+    "기준 금액 바로 아래"에 들고, 비트코인은 건수에만 든다(ADR 0026).
     A→B(09-01 23:00)가 B→A(09-02 02:30)로 돌아왔다: 그날 두 계좌에 3.5시간, 나머지 -1(ADR 0025).
     """
     conn = features.connect()
@@ -38,7 +46,8 @@ def test_window_crosses_midnight_like_flink():
           (TIMESTAMP '2022-09-01 23:00:00', '010', 'A', '011', 'B', DECIMAL '100.00', 'US Dollar'),
           (TIMESTAMP '2022-09-02 01:00:00', '010', 'A', '011', 'C', DECIMAL '9500.00', 'US Dollar'),
           (TIMESTAMP '2022-09-02 02:30:00', '011', 'B', '010', 'A', DECIMAL '50.00', 'US Dollar'),
-          (TIMESTAMP '2022-09-02 03:00:00', '010', 'A', '011', 'D', DECIMAL '700.00', 'Euro')
+          (TIMESTAMP '2022-09-02 03:00:00', '010', 'A', '011', 'D', DECIMAL '8000.00', 'Euro'),
+          (TIMESTAMP '2022-09-02 03:00:00', '010', 'A', '011', 'E', DECIMAL '0.50', 'Bitcoin')
         ) AS t(ts, from_bank, from_account, to_bank, to_account, amount, cur)""",
     )
     try:
@@ -47,27 +56,19 @@ def test_window_crosses_midnight_like_flink():
             (r[0], r[1]): r[2:]
             for r in features.query(conn, "SELECT * FROM t_features ORDER BY account, day")
         }
-        assert n == 6  # 10:A 두 날 + 11:B 두 날 + 11:C + 11:D(유로만, 건수로 행이 생긴다)
+        assert n == 7  # 10:A 두 날 + 11:B 두 날 + 11:C + 11:D + 11:E(비트코인만, 건수로 행)
     finally:
         features.query(conn, f"DROP TABLE IF EXISTS {tx}")
         features.query(conn, "DROP TABLE IF EXISTS t_features")
     a2 = rows[("10:A", date(2022, 9, 2))]
-    assert tuple(map(float, a2[:6])) == (
-        2,
-        9500,
-        1,
-        50,
-        3,
-        1,
-    )  # 요약: 유로 건은 건수·상대·non_usd에만
-    assert tuple(map(float, a2[6:9])) == (
-        3,
-        9600,
-        1,
-    )  # 24시간 창(마지막 03:00 기준): 건수 3, 금액 달러만
-    assert abs(a2[9] - 9500 / 9550) < 1e-5  # 2시간 창(01:00~03:00): 달러 송금 9,500 + 수금 50
+    # 요약: 보낸 3건 9,500 + 9,374.24, 받은 1건 50, 상대 4, 달러 외 2
+    assert tuple(map(float, a2[:6])) == (3, 18874.24, 1, 50, 4, 2)
+    # 24시간 창(마지막 03:00 기준): 건수 4, 금액에 전날 100, 9,000~10,000은 달러 1건 + 유로 1건
+    assert tuple(map(float, a2[6:9])) == (4, 18974.24, 2)
+    assert abs(a2[9] - 18874.24 / 18924.24) < 1e-5  # 2시간 창(01:00~03:00)
     assert tuple(map(float, rows[("10:A", date(2022, 9, 1))][6:10])) == (1, 100, 0, 1.0)
-    assert tuple(map(float, rows[("11:D", date(2022, 9, 2))][:6])) == (0, 0, 1, 0, 1, 1)
+    assert tuple(map(float, rows[("11:D", date(2022, 9, 2))][:6])) == (0, 0, 1, 9374.24, 1, 1)
+    assert tuple(map(float, rows[("11:E", date(2022, 9, 2))][:6])) == (0, 0, 1, 0, 1, 1)
     gap = {k: float(v[10]) for k, v in rows.items()}
     back = {("10:A", date(2022, 9, 2)), ("11:B", date(2022, 9, 2))}
     assert gap == {k: 3.5 if k in back else -1.0 for k in rows}

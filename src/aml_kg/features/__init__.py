@@ -1,5 +1,5 @@
 """특징 표(7단계 입력). (계좌, 날짜) 한 행 = 그날 요약 6열 + 24시간·2시간 창 4열(architecture 5.2)
-+ 되돌아온 돈 1열(ADR 0025). 건수는 전 통화, 금액은 달러만(ADR 0010).
++ 되돌아온 돈 1열(ADR 0025). 건수는 전 통화(ADR 0010), 금액은 달러로 환산(ADR 0026, 비트코인은 0).
 
 계산은 Trino가 하고 결과도 Trino가 Iceberg `aml.account_day_features`에 바로 쓴다(CREATE TABLE AS).
 정답(세탁 라벨)은 이 표에 없다. 학습 코드가 eval.tx_labels에서 따로 붙인다(safety 규칙).
@@ -20,6 +20,22 @@ COLUMNS = (
     "n_counterparties_day", "cnt_non_usd_day",
     "cnt_24h", "sum_24h", "cnt_under_threshold_24h", "rapid_out_ratio_2h", "roundtrip_gap_h",
 )  # fmt: skip
+
+# 1 외화 = 몇 달러. 데이터의 환전 거래에서 센 값(달러가 낀 환전의 중앙값). 환전 72,133건의 99.93%가
+# 0.1% 안에서 맞는다(docs/runs/2026-12-30-fx-rates-mac.md). 실제 2022-09 환율과 다르다.
+# 비트코인은 없다: 금액 0(ADR 0026)
+RATES = {
+    "US Dollar": "1", "Euro": "1.17178", "Yuan": "0.149307", "UK Pound": "1.29166",
+    "Swiss Franc": "1.0929", "Rupee": "0.0136158", "Yen": "0.00948767", "Ruble": "0.0128528",
+    "Shekel": "0.296121", "Canadian Dollar": "0.757978", "Australian Dollar": "0.707814",
+    "Mexican Peso": "0.0472968", "Saudi Riyal": "0.266588", "Brazil Real": "0.177101",
+}  # fmt: skip
+
+
+def usd(amount: str, currency: str) -> str:
+    """금액 열을 달러로 바꾸는 SQL 식. 환율표에 없는 통화는 0."""
+    whens = " ".join(f"WHEN '{c}' THEN {r}" for c, r in RATES.items())
+    return f"CAST({amount} * CASE {currency} {whens} ELSE 0 END AS DECIMAL(18, 2))"
 
 
 def connect() -> trino.dbapi.Connection:
@@ -57,16 +73,17 @@ def where(first_day: date | None, days: int) -> str:
 
 
 def check(conn) -> dict:
-    """거래 표 행 수·날짜 범위, 달러 거래 비율, 기존 특징 표 행 수. 쓰지 않는다."""
-    n, lo, hi, usd = query(
+    """거래 표 행 수·날짜 범위, 금액 열에 드는 거래 비율, 기존 특징 표 행 수. 쓰지 않는다."""
+    known = ", ".join(f"'{c}'" for c in RATES)
+    n, lo, hi, seen = query(
         conn,
         "SELECT count(*), min(date(ts)), max(date(ts)),"
-        " sum(CASE WHEN currency_paid = 'US Dollar' THEN 1 ELSE 0 END) FROM transactions",
+        f" sum(CASE WHEN currency_paid IN ({known}) THEN 1 ELSE 0 END) FROM transactions",
     )[0]
     existing = query(conn, f"SELECT count(*) FROM {TABLE}")[0][0] if exists(conn) else 0
     return {
         "transactions": n, "날짜": f"{lo} ~ {hi}",
-        "달러 거래(보낸 쪽, 금액 열에만)": f"{usd:,} ({usd / n:.0%})",
+        "환율표에 있는 통화(보낸 쪽, 금액 열에 듦)": f"{seen:,} ({seen / n:.0%})",
         f"기존 {TABLE}": existing,
     }  # fmt: skip
 
@@ -87,6 +104,8 @@ def build(conn, first_day: date | None = None, days: int = 1, tx: str = "transac
     try:
         query(conn, f"DROP TABLE IF EXISTS {table}")
         sql = SQL.replace("{where}", w).replace("{tx}", tx).replace("{roundtrip}", rt)
+        sql = sql.replace("{usd_paid}", usd("amount_paid", "currency_paid"))
+        sql = sql.replace("{usd_received}", usd("amount_received", "currency_received"))
         with_part = "WITH (partitioning = ARRAY['day'])"
         return query(conn, f"CREATE TABLE {table} {with_part} AS {sql}")[0][0]
     finally:

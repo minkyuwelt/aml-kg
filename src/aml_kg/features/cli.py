@@ -1,7 +1,7 @@
 """특징 표 CLI. 예: uv run aml-features build --sample (make features-sample)
 
 build  Trino로 aml.account_day_features를 다시 만든다(멱등).
-       --check   거래 표 행 수·날짜·달러 비율·기존 표만(쓰지 않음)
+       --check   거래 표 행 수·날짜·금액 열에 드는 비율·기존 표만(쓰지 않음)
        --sample  첫 날짜 하루만 만들어 행 수·시간을 보고 전체 시간을 어림한다
 """
 
