@@ -35,14 +35,17 @@ WRITE = "UNWIND $rows AS r MATCH (a:Account {id: r.id}) SET a += r.props"
 
 
 def pairs() -> pa.Table:
-    """거래 표에서 (보낸 계좌, 받은 계좌) 고유 쌍. 자기 자신에게 보낸 것은 뺀다(대각선)."""
+    """거래 표에서 (보낸 계좌, 받은 계좌) 고유 쌍. 자기 자신에게 보낸 것은 뺀다(대각선).
+
+    (a, b) 순으로 정렬한다. 집계는 돌릴 때마다 행 순서가 달라 GNN 간선 순서가 바뀐다(ADR 0029).
+    """
     tx = lake.read("aml", "transactions", ("from_bank", "from_account", "to_bank", "to_account"))
     t = pa.table(
         {"a": account_id(tx["from_bank"], tx["from_account"]),
          "b": account_id(tx["to_bank"], tx["to_account"])}
     )  # fmt: skip
     t = t.filter(pc.not_equal(t["a"], t["b"]))
-    return t.group_by(["a", "b"]).aggregate([])
+    return t.group_by(["a", "b"]).aggregate([]).sort_by([("a", "ascending"), ("b", "ascending")])
 
 
 def build_graph(p: pa.Table) -> tuple[nx.Graph, set[str]]:

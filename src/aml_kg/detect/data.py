@@ -79,7 +79,11 @@ def gnn_features(driver) -> pa.Table:
 def load(
     with_graph: bool, limit: int = 0, with_garg: bool = False, with_gnn: bool = False
 ) -> Matrix:
-    """특징 표(+그래프 속성 +GARG/GNN 속성)를 행렬로. limit > 0이면 앞 N행(표본)."""
+    """특징 표(+그래프 속성 +GARG/GNN 속성)를 행렬로. limit > 0이면 앞 N행(표본).
+
+    행은 (account, day) 순이다. 조인은 돌릴 때마다 행 순서가 달라서, 정렬하지 않으면 같은 seed로도
+    XGBoost가 다른 행을 뽑아 다른 모델이 된다(ADR 0029).
+    """
     feats = lake.read("aml", TABLE)
     if limit:
         feats = feats.slice(0, limit)
@@ -104,6 +108,7 @@ def load(
                 raise SystemExit("Neo4j에 gnn_score가 없다. `make gnn`을 먼저")
             feats = feats.join(gnn, "account", join_type="left outer")
             columns += GNN_COLUMNS
+    feats = feats.sort_by([("account", "ascending"), ("day", "ascending")])
     x = np.column_stack(
         [feats[c].to_numpy(zero_copy_only=False).astype("float64") for c in columns]
     )
