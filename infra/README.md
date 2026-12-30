@@ -103,6 +103,7 @@
 38. 🟢 경계의 여유 세기(ADR 0024, stream 프로필): `make tiers-fit` → 구간 표 끝에 `보정 기간 바닥 사건 3개(번호 점수)`, `지금 여유 / 센 여유(1 - 최저/둘째, ADR 0024)`, `센 여유로 GREEN(🟢 비율) / 확인 기간 놓침` 세 줄. 미리 보기라 쓰지 않는다. 다른 모델은 `make tiers-fit M=xgb_graph`. 센 값으로 MARGIN을 0.20으로 바꾼 뒤(ADR 0024 덧붙임)에는 `make tiers` → `GREEN / RED` `0.3834 / 0.9674`, 🟢 약 72.9%, 확인 기간 놓침 0개, `통과`.
 39. 되돌아온 돈 열(ADR 0025, query → graph 프로필): `make up P=query` → `make features-check` → `make features-sample` → `make features` → 끝 검증에 `되돌아온 돈이 있는 행`, `통과`. `make trino-sql Q="select count(*) from account_day_features where roundtrip_gap_h >= 0 and day < date '2022-09-08'"` → 2,909. `make down P=query` → `make up P=graph` → `make detect-xgb` → `make detect-xgb G=--gnn` → `make eval-hit` → `make tiers-fit`. `make gnn`은 다시 돌리지 않는다. 채택 규칙은 ADR 0025. 실측(12-30, 채택): 적중 106/113, GREEN 0.4467, 🟢 77.4%, 놓침 0. 이어서 `make tiers` → 끝줄 `통과`.
 40. 외화 금액 환산(ADR 0026, query → graph 프로필): `make up P=query` → `make features-check`(`환율표에 있는 통화` 97%) → `make features-sample` → `make features` → `통과`. `make down P=query` → `make up P=graph` → `make detect-xgb` → `make detect-xgb G=--gnn` → `make eval-hit` → `make tiers-fit`. `make gnn`은 1단계에서 돌리지 않는다. 채택 규칙은 ADR 0026: 놓침 0건이 필수, 적중(지금 106/113)·🟢(지금 77.4%)은 기록만 하고 내려가도 되돌리지 않는다.
+41. 놓침 검사 바꾸기(ADR 0027, graph 프로필): `make tiers-fit` → `세탁 사건(보정 기간 / 확인: 그 뒤에 시작)` 줄의 뒤 숫자가 44, `확인 사건 중 전부 green인 사건` 0개면 끝줄 `통과`. 보정 09-08~09, 확인 09-10~. 20·21번의 09-11·09-12는 처음 값이다.
 
 ### 알아둘 것
 

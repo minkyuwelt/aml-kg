@@ -241,7 +241,7 @@ match-eval: ## rapidfuzz vs Splink 비교표: 심은 300명 재현율, 정답지
 tiers-fit: ## 구간 경계 계산·미리 보기(보정 09-08~11, 쓰지 않음). 값은 detect/tiers.py BOUNDS에 적는다. make tiers-fit M=xgb_tabular
 	uv run --extra ml --extra graph aml-detect tiers --fit --model $(or $(M),xgb_gnn)
 
-tiers: ## BOUNDS로 aml.alerts.tier 채우기 + 확인 기간(09-12~) 놓침 0 검증 (ADR 0011)
+tiers: ## BOUNDS로 aml.alerts.tier 채우기 + 확인 사건(09-10부터 시작) 놓침 0 검증 (ADR 0011·0027)
 	uv run --extra ml --extra graph aml-detect tiers --model $(or $(M),xgb_gnn)
 
 AGENT_RUN = uv run --extra agent --extra graph aml-agent
