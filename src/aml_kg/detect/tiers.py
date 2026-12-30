@@ -19,15 +19,14 @@ from aml_kg.eval.split import CHECK_START, EVAL_START
 
 # model → (GREEN, RED). `tiers --fit` 출력을 옮겨 적는다
 BOUNDS: dict[str, tuple[float, float]] = {
-    # 비트코인 환산(ADR 0028) + 학습 입력 순서 고정(ADR 0029) 뒤 다시 맞춘 값. 놓침은 넷 다 0.
-    # 실측: docs/runs/2026-12-30-stable-order-mac.md. 모델 하나(seed 0)일 때 값이다.
-    # 임시: seed 5개 평균(ADR 0030) 뒤 맥에서 다시 재서 적는다. 그 전까지 make tiers는 이 값을 쓴다
-    "xgb_graph": (0.2847, 0.9623),  # 기준선. 🟢 74.5%
-    "xgb_tabular": (0.2866, 0.9667),  # 🟢 67.6%
-    "xgb_garg": (0.1749, 0.9612),  # 🟢 67.6%, 사건 331이 GREEN을 끌어내림. 기본 모델 아님
+    # seed 5개 평균(ADR 0030) 뒤 다시 맞춘 값. 놓침은 넷 다 0.
+    # 실측: docs/runs/2026-12-30-seed-average-adopt-mac.md
+    "xgb_graph": (0.3937, 0.9578),  # 기준선. 🟢 82.0%
+    "xgb_tabular": (0.3259, 0.9597),  # 🟢 71.4%
+    "xgb_garg": (0.2256, 0.9538),  # 🟢 73.4%, 사건 331이 GREEN을 끌어내림. 기본 모델 아님
     # 기본 모델(GNN 382에폭 고정, ADR 0023). GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022)
-    # 🟢 91.3%, 적중 108/113. 그 전 값은 0.4910(84.9%, 순서 고정 전)
-    "xgb_gnn": (0.6429, 0.9712),
+    # 🟢 89.4%, 적중 104/113. 그 전 값은 0.6429(91.3%, 적중 108. 모델 하나, seed 0의 운이 섞인 값)
+    "xgb_gnn": (0.5786, 0.9650),
 }
 # model → 🟢를 함께 판단하는 모델. 둘 다 GREEN 아래여야 green(ADR 0022)
 SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}
