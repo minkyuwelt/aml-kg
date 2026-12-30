@@ -14,6 +14,7 @@ from aml_kg.settings import settings
 
 TABLE = "account_day_features"
 SQL = (Path(__file__).parent / "day_features.sql").read_text()
+ROUNDTRIP_SQL = (Path(__file__).parent / "roundtrip.sql").read_text()
 COLUMNS = (
     "account", "day", "cnt_out_day", "sum_out_day", "cnt_in_day", "sum_in_day",
     "n_counterparties_day", "cnt_non_usd_day",
@@ -76,10 +77,20 @@ def exists(conn) -> bool:
 
 def build(conn, first_day: date | None = None, days: int = 1, tx: str = "transactions",
           table: str = TABLE) -> int:  # fmt: skip
-    """표를 지우고 다시 만든다(멱등). 쓴 행 수를 돌려준다."""
-    query(conn, f"DROP TABLE IF EXISTS {table}")
-    sql = SQL.replace("{where}", where(first_day, days)).replace("{tx}", tx)
-    return query(conn, f"CREATE TABLE {table} WITH (partitioning = ARRAY['day']) AS {sql}")[0][0]
+    """표를 지우고 다시 만든다(멱등). 쓴 행 수를 돌려준다.
+
+    되돌아온 돈은 따로 계산해 작은 임시 표에 두고 붙인다(한 문장이면 메모리 한도 초과, ADR 0025).
+    """
+    w, rt = where(first_day, days), f"{table}_roundtrip"
+    query(conn, f"DROP TABLE IF EXISTS {rt}")
+    query(conn, f"CREATE TABLE {rt} AS {ROUNDTRIP_SQL.replace('{where}', w).replace('{tx}', tx)}")
+    try:
+        query(conn, f"DROP TABLE IF EXISTS {table}")
+        sql = SQL.replace("{where}", w).replace("{tx}", tx).replace("{roundtrip}", rt)
+        with_part = "WITH (partitioning = ARRAY['day'])"
+        return query(conn, f"CREATE TABLE {table} {with_part} AS {sql}")[0][0]
+    finally:
+        query(conn, f"DROP TABLE IF EXISTS {rt}")
 
 
 def expected(conn, first_day: date | None = None, days: int = 1) -> int:

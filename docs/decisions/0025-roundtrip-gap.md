@@ -76,5 +76,10 @@
 그 뒤 `make detect-xgb` → `make detect-xgb G=--gnn` → `make eval-hit` → `make tiers-fit`(infra/README 39번).
 테스트 `tests/test_features.py`(통합: 3.5시간 왕복이 돌아온 날 두 계좌에만).
 
+## 덧붙임 (2026-12-30): 계산을 두 문장으로
+한 문장에 넣은 첫 구현은 맥 본 실행에서 Trino 쿼리당 한도 2GB를 넘었다. 왕복을 `features/roundtrip.sql`로 먼저 계산해
+임시 표(`account_day_features_roundtrip`)에 두고 본 문장이 붙인 뒤 지운다. 열의 정의와 값은 같다.
+측정은 `docs/runs/2026-12-30-features-memory-cloud.md`.
+
 ## 남은 것
 외화 금액(ADR 0010의 "금액은 달러만")을 모델이 볼 방법. 이 결정의 결과를 본 뒤 따로 다룬다.
