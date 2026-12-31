@@ -21,16 +21,15 @@ from aml_kg.eval.split import CHECK_START, EVAL_START
 
 # model → (GREEN, RED). `tiers --fit` 출력을 옮겨 적는다
 BOUNDS: dict[str, tuple[float, float]] = {
-    # seed 5개 평균(ADR 0030) 뒤 다시 맞춘 값. 놓침은 넷 다 0.
-    # 실측: docs/runs/2026-12-30-seed-average-adopt-mac.md
-    "xgb_graph": (0.3937, 0.9578),  # 기준선. 🟢 82.0%
-    "xgb_tabular": (0.3259, 0.9597),  # 🟢 71.4%
-    "xgb_garg": (0.2256, 0.9538),  # 🟢 73.4%, 사건 331이 GREEN을 끌어내림. 기본 모델 아님
+    # 보정 사건의 점수를 사건 전체 경보로 매긴 값(ADR 0032). 확인 사건 놓침은 넷 다 0.
+    # 실측: docs/runs/2026-12-31-calib-whole-event-mac.md
+    "xgb_graph": (0.4975, 0.9578),  # 기준선. 🟢 87.5%
+    "xgb_tabular": (0.4310, 0.9597),  # 🟢 79.9%
+    "xgb_garg": (0.4752, 0.9538),  # 🟢 89.6%. 기본 모델 아님
     # 기본 모델(GNN 3개 평균, ADR 0031). GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022)
-    # 🟢 80.2%, 적중 104/113, 놓침 0. 실측: docs/runs/2026-12-31-gnn-seed-average-mac.md
-    # 그 전 값은 0.5786(89.4%. GNN 하나, seed 0 혼자 높았던 값). GREEN이 xgb_graph와 같은 것은
-    # 바닥 사건(291)의 판단 점수를 xgb_graph 쪽이 정하기 때문이다
-    "xgb_gnn": (0.3937, 0.9520),
+    # 🟢 92.4%, 놓침 0. 바닥 사건은 146(0.8246). 그 전 값은 0.3937(80.2%): 보정 기간 안의
+    # 경보만 봐서 뒤에서 0.95로 잡히는 사건 291이 0.5047로 적혔던 값
+    "xgb_gnn": (0.6432, 0.9520),
 }
 # model → 🟢를 함께 판단하는 모델. 둘 다 GREEN 아래여야 green(ADR 0022)
 SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}
