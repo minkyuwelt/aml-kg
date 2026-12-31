@@ -10,7 +10,7 @@ PAIRS ?= data/raw/opensanctions-pairs/pairs.json.gz
 SNAPSHOT ?= 20261209194705-dvx
 PATTERNS ?= data/raw/ibm-aml/HI-Small_Patterns.txt
 
-.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb detect-tune-check detect-tune-sample detect-tune tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn gnn-stop-check gnn-stop-sample gnn-stop gnn-stop-eval-check gnn-stop-eval-sample gnn-stop-eval rules-check rules-sample rules match-check match-sample match match-learn match-learned match-eval agent-check agent-cypher agent-draft agent-metrics agent-eval-check agent-eval-sample agent-eval agent-eval-compare
+.PHONY: help check up down nuke ps logs mem lint test verify kafka-topics kafka-smoke flink-job flink-jobs flink-restart-tm features-smoke features-count replay-check replay-sample replay labels-check labels eval-count lake-smoke lake-ls trino trino-sql tx-count partition partitions llm-serve llm-probe ontology-check eval-split eval-hit eval-misses kyc-check kyc kyc-count sanctions-check sanctions plant-check plant sanctions-count graph-check graph-sample graph-entities graph-tx-check graph-tx-sample graph-tx graph-count gds-check gds-sample gds features-check features-sample features detect-check detect-sample detect-xgb detect-tune-check detect-tune-sample detect-tune tiers-fit tiers garg-check garg-sample garg gnn-check gnn-sample gnn gnn-stop-check gnn-stop-sample gnn-stop gnn-stop-eval-check gnn-stop-eval-sample gnn-stop-eval rules-check rules-sample rules match-check match-sample match match-learn match-learned match-eval agent-check agent-cypher agent-draft agent-metrics agent-eval-check agent-eval-sample agent-eval agent-eval-compare agent-eval-rescore
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -269,6 +269,9 @@ agent-eval: ## 🔴 10 + 🟡 10건에 3중 지표(반사실 포함). 결과는 
 
 agent-eval-compare: ## 모델마다 쌓인 agent-eval 결과를 한 표로(ADR 0033). 모델 바꾸기: make llm-serve LLM_MODEL=<저장소:양자화>
 	$(AGENT_RUN) metrics-compare
+
+agent-eval-rescore: ## 채점 코드를 고친 뒤 저장된 초안으로 유효율·지지율을 다시 세고 비교표 (모델 호출 없음, 몇 초)
+	$(AGENT_RUN) metrics-rescore
 
 graph-count: ## Neo4j 라벨별 노드 수·관계 수
 	@docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only --format plain "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS n ORDER BY label UNION ALL MATCH ()-[r]->() RETURN type(r) AS label, count(*) AS n ORDER BY label"

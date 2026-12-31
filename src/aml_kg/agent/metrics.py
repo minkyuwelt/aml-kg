@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from aml_kg.agent.facts import CITE, Fact, cited, sentences
 
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")  # 근거 id 속 날짜(feat:계좌:2022-09-08)
 ACCOUNT = re.compile(r"\d+:[0-9A-F]{6,}")  # 계좌 id(은행:번호). 이름이지 수치가 아니다
 
 
@@ -55,12 +56,13 @@ def citation_validity(body: str, facts: list[Fact]) -> Ratio:
 
 
 def evidence_support(body: str, facts: list[Fact]) -> list[Support]:
-    """문장마다 숫자가 인용한 근거 글에 다 있는지. 인용 없는 문장은 숫자 전부가 missing."""
+    """문장마다 숫자가 인용한 근거(글과 id의 날짜)에 다 있는지. 인용 없는 문장은 전부 missing."""
     text_of = {f.id: f.text for f in facts}
     out = []
     for s in sentences(body):
         ids = tuple(cited(s))
-        pool = numbers(" ".join(text_of.get(c, "") for c in ids))
+        dates = [d for c in ids if c in text_of for d in DATE.findall(c)]  # id의 날짜도 근거다
+        pool = numbers(" ".join([*(text_of.get(c, "") for c in ids), *dates]))
         missing = tuple(sorted(numbers(s) - pool))
         out.append(Support(s, ids, missing))
     return out

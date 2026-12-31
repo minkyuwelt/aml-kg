@@ -71,3 +71,18 @@ def test_real_drafts_multi_id_brackets_and_account_ids_are_not_numbers():
     assert uncited(multi, {f.id for f in facts}) == []
     assert uncited(wrong, {f.id for f in facts}) == ["1번째 문장 모르는 id [tx:999]"]
     assert metrics.numbers("04:24에 1:2 비율") == {"4", "24", "1", "2"}  # 시각은 계좌 id가 아니다
+
+
+def test_date_in_cited_id_counts_as_evidence_but_score_needs_its_own_fact():
+    """2026-12-31 맥 표본(Gemma 4 12B): 날짜는 id에 있다. 점수는 경보 근거를 인용해야 한다."""
+    a, d = "210261:803DE64B0", "2022-09-08"
+    facts = [
+        Fact(f"alert:{a}:{d}", "alert", "점수 0.942, 구간 🟡, 모델 xgb_gnn"),
+        Fact(f"feat:{a}:{d}", "features", "24시간 1건 552달러, 2시간 내 내보낸 비율 1.00"),
+        Fact(f"feat:{a}:{d}#gnn_score", "contribution", "점수에 크게 기여한 열: gnn_score"),
+    ]
+    dated = f"09월 08일 24시간 동안 1건 552달러를 보냈고 비율은 1.00입니다 [feat:{a}:{d}]."
+    other_day = f"09월 07일 1건 552달러를 보냈습니다 [feat:{a}:{d}]."
+    score = f"점수 0.942에 기여한 열은 gnn_score입니다 [feat:{a}:{d}#gnn_score]."
+    checks = metrics.evidence_support(f"{dated} {other_day} {score}", facts)
+    assert [c.missing for c in checks] == [(), ("7",), ("0.942",)]

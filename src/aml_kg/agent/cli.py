@@ -5,6 +5,7 @@ draft   순서도 전체: 꾸러미 → LLM 초안 → 인용 검사 → 저장 
 cypher  읽기 전용 Cypher 한 줄.
 metrics 3중 지표(ADR 0009): 꾸러미 → 초안 1회(검사 없이) → 인용 유효율·증거 지지율, -c면 반사실도.
 metrics-batch  같은 지표를 🔴·🟡 경보 20건에(--check → --limit 2 → 본 실행, 끊기면 --resume).
+metrics-rescore  저장된 초안으로 유효율·지지율을 다시 센다(모델 호출 없음).
 metrics-compare  모델마다 쌓인 metrics-batch 결과를 한 표로(ADR 0033).
 """
 
@@ -211,6 +212,17 @@ def _batch_report(path, picked: set[tuple[str, str]]) -> None:
         f"끝 검증: 결과 {len(rows)}줄 / 고른 경보 {len(picked)}건 → {'OK' if ok else '불일치'}"
     )
     raise typer.Exit(0 if ok else 1)
+
+
+@app.command("metrics-rescore")
+def metrics_rescore_cmd() -> None:
+    """채점 코드를 고친 뒤 저장된 초안으로 다시 세고(모델 호출 없음) 걸린 문장과 비교표."""
+    for path in sorted(batch.RESULT_DIR.glob("*.jsonl")):
+        console.print(f"{path.name}: {batch.rescore(path)}줄 바뀜", markup=False)
+        for r in batch.load(path):
+            for missing, sentence in r["unsupported"]:
+                console.print(f"  근거에 없는 숫자 {missing}: {sentence}", markup=False)
+    metrics_compare_cmd()
 
 
 @app.command("metrics-compare")

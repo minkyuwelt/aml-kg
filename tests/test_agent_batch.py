@@ -74,3 +74,17 @@ def test_compare_gives_one_row_per_file_and_flags_different_alerts(tmp_path):
     (tmp_path / "c.jsonl").unlink()
     assert all(r["same_alerts"] for r in batch.compare(tmp_path))
     assert batch.compare(tmp_path / "none") == []
+
+
+def test_rescore_recounts_from_saved_draft_and_keeps_counterfactual(tmp_path):
+    facts = [Fact("feat:1:ABCDEF0:2022-09-08", "features", "1건 552달러")]
+    row = batch.measure(
+        facts, lambda fs: "09월 08일 1건 552달러 [feat:1:ABCDEF0:2022-09-08].", False
+    )
+    stale = row | {"support": [0, 1], "unsupported": [["8, 9", "x"]], "counterfactual": [1, 1]}
+    path = tmp_path / "m.jsonl"
+    batch.append({"account": "1:ABCDEF0", "date": "2022-09-08", "tier": "red", **stale}, path)
+    assert batch.rescore(path) == 1 and batch.rescore(path) == 0
+    got = batch.load(path)[0]
+    assert got["support"] == [1, 1] and got["unsupported"] == [] and got["counterfactual"] == [1, 1]
+    assert got["seconds"] == row["seconds"] and not path.with_suffix(".tmp").exists()
