@@ -29,6 +29,9 @@ TABLE_COLUMNS = (*DAY_COLUMNS, "roundtrip_gap_h")
 GRAPH_COLUMNS = ("pagerank", "community_size")
 GNN_HIDDEN = 32  # detect/gnn.py가 쓴다. 여기 두는 이유: torch 없이도 열 이름을 알기 위해
 GNN_COLUMNS = (*(f"gnn_{i}" for i in range(GNN_HIDDEN)), "gnn_score")
+# 평균하는 GNN 수(ADR 0031). 센 값: seed 15개를 K개씩 묶어 🟢 폭 3%p·적중 폭 2건 이하인 가장 작은 K
+# (1개 10.0%p·10건, 3개 0.2%p·2건. docs/runs/2026-12-30-gnn-seed-mac.md)
+GNN_SEEDS = 3
 GNN_QUERY = "MATCH (a:Account) WHERE a.gnn_score IS NOT NULL RETURN a.id AS id, a {.*} AS p"
 GARG_QUERY = "MATCH (a:Account) WHERE a.garg_is_hub IS NOT NULL RETURN a.id AS id, a {.*} AS p"
 GRAPH_QUERY = (
@@ -69,11 +72,33 @@ def garg_features(driver) -> pa.Table:
     return pa.table({"account": [r["id"] for r in rows], **cols})
 
 
+def gnn_columns(seed: int) -> tuple[str, ...]:
+    """GNN seed 하나의 Neo4j 속성 이름 33개. seed 0은 GNN_COLUMNS 그대로, 나머지는 뒤에 _s<seed>."""
+    return GNN_COLUMNS if seed == 0 else tuple(f"{c}_s{seed}" for c in GNN_COLUMNS)
+
+
+ALL_GNN_COLUMNS = tuple(c for s in range(GNN_SEEDS) for c in gnn_columns(s))
+
+
 def gnn_features(driver) -> pa.Table:
-    """계좌별 GNN 33열(GNN_COLUMNS). 안 돌렸으면 0행."""
+    """계좌별 GNN 33열 × GNN_SEEDS(ALL_GNN_COLUMNS). 안 돌렸으면 0행."""
     rows, _, _ = driver.execute_query(GNN_QUERY)
-    cols = {c: pa.array([r["p"].get(c) for r in rows], pa.float64()) for c in GNN_COLUMNS}
+    cols = {c: pa.array([r["p"].get(c) for r in rows], pa.float64()) for c in ALL_GNN_COLUMNS}
     return pa.table({"account": [r["id"] for r in rows], **cols})
+
+
+def gnn_members(m: Matrix) -> list[Matrix]:
+    """GNN 열을 붙인 행렬 → seed마다 (나머지 열 + 그 seed의 33열) 행렬. 열 이름은 모두 같다.
+
+    seed마다 XGBoost를 따로 학습해 점수를 평균한다(ADR 0031). 임베딩 열은 seed마다 뜻이 달라
+    한 행렬에 섞지 않는다.
+    """
+    base = [i for i, c in enumerate(m.columns) if c not in ALL_GNN_COLUMNS]
+    names = tuple(m.columns[i] for i in base) + GNN_COLUMNS
+    return [
+        Matrix(m.keys, m.x[:, base + [m.columns.index(c) for c in gnn_columns(s)]], names)
+        for s in range(GNN_SEEDS)
+    ]
 
 
 ORDER = [("account", "ascending"), ("day", "ascending")]
@@ -111,10 +136,10 @@ def load(
             feats = feats.join(gg, "account", join_type="left outer")
             columns += garg.COLUMNS
         if with_gnn:
-            if gnn.num_rows == 0:
-                raise SystemExit("Neo4j에 gnn_score가 없다. `make gnn`을 먼저")
+            if gnn.num_rows == 0 or gnn[ALL_GNN_COLUMNS[-1]].null_count == gnn.num_rows:
+                raise SystemExit(f"Neo4j에 GNN {GNN_SEEDS}개의 gnn_score가 없다. `make gnn`을 먼저")
             feats = feats.join(gnn, "account", join_type="left outer")
-            columns += GNN_COLUMNS
+            columns += ALL_GNN_COLUMNS
     feats = feats.sort_by(ORDER)
     x = np.column_stack(
         [feats[c].to_numpy(zero_copy_only=False).astype("float64") for c in columns]

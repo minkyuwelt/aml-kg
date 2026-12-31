@@ -66,18 +66,29 @@ def evidence(keys: pa.Table, contribs: np.ndarray, columns: tuple[str, ...]) -> 
 
 def alerts(models: Models, m: Matrix, name: str, snapshot_id: int) -> pa.Table:
     """평가 기간 행의 점수·근거 → alerts 표 모양."""
+    return mean_alerts([(models, m)], name, snapshot_id)
+
+
+def mean_alerts(parts: list[tuple[Models, Matrix]], name: str, snapshot_id: int) -> pa.Table:
+    """(모델들, 행렬) 여러 벌의 점수·기여도를 평균한 alerts 표. 행과 열 이름은 벌마다 같아야 한다.
+
+    xgb_gnn은 GNN seed마다 한 벌이다(ADR 0031).
+    """
+    m = parts[0][1]
     sel = m.is_eval
-    x, keys = m.x[sel], m.keys.filter(pa.array(sel))
+    keys = m.keys.filter(pa.array(sel))
     n = keys.num_rows
+    mean_score = np.mean([score(models, p.x[sel]) for models, p in parts], axis=0)
+    mean_contribs = np.mean([contribs(models, p.x[sel]) for models, p in parts], axis=0)
     return pa.table(
         {
             "model": pa.array([name] * n, pa.string()),
             "account": keys["account"],
             "alert_date": keys["day"],
-            "score": pa.array(score(models, x), pa.float64()),
+            "score": pa.array(mean_score, pa.float64()),
             "tier": pa.array([None] * n, pa.string()),
             "evidence_ids": pa.array(
-                evidence(keys, contribs(models, x), m.columns), pa.list_(pa.string())
+                evidence(keys, mean_contribs, m.columns), pa.list_(pa.string())
             ),
             "snapshot_id": pa.array([snapshot_id] * n, pa.int64()),
         }

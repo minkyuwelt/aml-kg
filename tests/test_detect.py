@@ -69,3 +69,22 @@ def test_fit_and_alerts_on_toy_matrix():
     assert set(out.column_names) >= {"model", "account", "alert_date", "score", "evidence_ids"}
     assert all(0 <= s <= 1 for s in out["score"].to_pylist())
     assert list(xgb.importance(models, m.columns))[0] == "f0"
+
+
+def test_mean_alerts_averages_scores_over_parts():
+    from aml_kg.detect.data import Matrix
+
+    rng = np.random.default_rng(1)
+    n = 300
+    y = (rng.random(n) > 0.8).astype(np.int8)
+    days = pa.array([date(2022, 9, 1 + (i % 14)) for i in range(n)], pa.date32())
+    keys = pa.table({"account": [f"1:{i}" for i in range(n)], "day": days})
+    parts = []
+    for _ in range(2):  # GNN seed가 다른 두 벌: 공통 열 f0 + 벌마다 다른 열
+        m = Matrix(keys, np.column_stack([y + rng.random(n), rng.random(n)]), ("f0", "g"))
+        parts.append((xgb.fit(m.x[~m.is_eval], y[~m.is_eval]), m))
+    each = [xgb.alerts(models, m, "toy", 7)["score"].to_numpy() for models, m in parts]
+    out = xgb.mean_alerts(parts, "toy", 7)
+    assert not np.allclose(each[0], each[1])
+    assert np.allclose(out["score"].to_numpy(), np.mean(each, axis=0))
+    assert all(e[0].startswith("feat:") and len(e) == 3 for e in out["evidence_ids"].to_pylist())

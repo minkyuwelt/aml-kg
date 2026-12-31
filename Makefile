@@ -188,7 +188,7 @@ gnn-check: ## GNN 사전 점검: 계좌·간선·특징 열·라벨 계좌·장�
 gnn-sample: ## GNN 표본: 계좌 1만 개 부분 그래프 1에폭 시간으로 전체 예상 (쓰지 않음)
 	$(GNN_RUN) --sample
 
-gnn: ## GNN 본 실행 → Neo4j Account.gnn_* 33열 (ADR 0013). 끊기면 make gnn R=--resume
+gnn: ## GNN 본 실행(seed 0~2 세 개, ADR 0031) → Neo4j Account.gnn_* 33열 × 3 (ADR 0013). 끊기면 make gnn R=--resume
 	$(GNN_RUN) $(R)
 
 gnn-stop-check: ## GNN 멈출 에폭 세기 사전 점검: 검증 시작 날짜, 학습/검증 세탁 계좌 수 (쓰지 않음, ADR 0023)
