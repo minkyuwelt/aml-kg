@@ -24,9 +24,11 @@ BOUNDS: dict[str, tuple[float, float]] = {
     "xgb_graph": (0.3937, 0.9578),  # 기준선. 🟢 82.0%
     "xgb_tabular": (0.3259, 0.9597),  # 🟢 71.4%
     "xgb_garg": (0.2256, 0.9538),  # 🟢 73.4%, 사건 331이 GREEN을 끌어내림. 기본 모델 아님
-    # 기본 모델(GNN 382에폭 고정, ADR 0023). GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022)
-    # 🟢 89.4%, 적중 104/113. 그 전 값은 0.6429(91.3%, 적중 108. 모델 하나, seed 0의 운이 섞인 값)
-    "xgb_gnn": (0.5786, 0.9650),
+    # 기본 모델(GNN 3개 평균, ADR 0031). GREEN은 xgb_graph와 높은 쪽 점수 기준(ADR 0022)
+    # 🟢 80.2%, 적중 104/113, 놓침 0. 실측: docs/runs/2026-12-31-gnn-seed-average-mac.md
+    # 그 전 값은 0.5786(89.4%. GNN 하나, seed 0 혼자 높았던 값). GREEN이 xgb_graph와 같은 것은
+    # 바닥 사건(291)의 판단 점수를 xgb_graph 쪽이 정하기 때문이다
+    "xgb_gnn": (0.3937, 0.9520),
 }
 # model → 🟢를 함께 판단하는 모델. 둘 다 GREEN 아래여야 green(ADR 0022)
 SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}
