@@ -55,6 +55,7 @@ def measure(facts: list[Fact], draft: metrics.Regenerate, counterfactual: bool) 
         "seconds": seconds,
         "numbers": len(metrics.numbers(body)),
         "facts": len(facts),
+        "evidence": [[f.id, f.text] for f in facts],  # 채점을 고치면 다시 셀 수 있게
         "validity": _pair(metrics.citation_validity(body, facts)),
         "support": _pair(metrics.support_ratio(checks)),
         "unsupported": [[", ".join(c.missing), c.sentence] for c in checks if c.missing],

@@ -12,9 +12,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from aml_kg.agent.facts import CITE, Fact, sentences
+from aml_kg.agent.facts import CITE, Fact, cited, sentences
 
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+ACCOUNT = re.compile(r"\d+:[0-9A-F]{6,}")  # 계좌 id(은행:번호). 이름이지 수치가 아니다
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,7 @@ class Support:
 def numbers(text: str) -> set[str]:
     """글 속 숫자를 정규화해 모은다. 12,530 → 12530, 0.50 → 0.5, 09 → 9."""
     out = set()
-    for raw in NUMBER.findall(CITE.sub("", text)):
+    for raw in NUMBER.findall(ACCOUNT.sub("", CITE.sub("", text))):
         whole, _, frac = raw.replace(",", "").partition(".")
         frac = frac.rstrip("0")
         out.add(f"{whole.lstrip('0') or '0'}{'.' + frac if frac else ''}")
@@ -49,8 +50,8 @@ def numbers(text: str) -> set[str]:
 def citation_validity(body: str, facts: list[Fact]) -> Ratio:
     """유효 인용 수 / 전체 인용 수. 첫 시도 본문에 재야 의미가 있다(저장본은 검사를 통과한 것)."""
     known = {f.id for f in facts}
-    cited = CITE.findall(body)
-    return Ratio(sum(c in known for c in cited), len(cited))
+    ids = cited(body)
+    return Ratio(sum(c in known for c in ids), len(ids))
 
 
 def evidence_support(body: str, facts: list[Fact]) -> list[Support]:
@@ -58,10 +59,10 @@ def evidence_support(body: str, facts: list[Fact]) -> list[Support]:
     text_of = {f.id: f.text for f in facts}
     out = []
     for s in sentences(body):
-        cited = tuple(CITE.findall(s))
-        pool = numbers(" ".join(text_of.get(c, "") for c in cited))
+        ids = tuple(cited(s))
+        pool = numbers(" ".join(text_of.get(c, "") for c in ids))
         missing = tuple(sorted(numbers(s) - pool))
-        out.append(Support(s, cited, missing))
+        out.append(Support(s, ids, missing))
     return out
 
 
@@ -80,10 +81,10 @@ def unique_numbers(fact: Fact, facts: list[Fact]) -> set[str]:
 
 def counterfactual(body: str, facts: list[Fact], regenerate: Regenerate) -> Ratio:
     """인용된 근거마다 빼고 다시 쓰게 한다. 그 근거에만 있던 숫자가 새 초안에 없으면 충실."""
-    cited = set(CITE.findall(body))
+    used = set(cited(body))
     hit = total = 0
     for fact in facts:
-        if fact.id not in cited or not (unique := unique_numbers(fact, facts)):
+        if fact.id not in used or not (unique := unique_numbers(fact, facts)):
             continue
         new_body = regenerate([f for f in facts if f.id != fact.id])
         total += 1

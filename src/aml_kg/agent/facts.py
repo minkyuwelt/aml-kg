@@ -3,7 +3,8 @@
 import re
 from dataclasses import asdict, dataclass, field
 
-CITE = re.compile(r"\[([a-z]+:[^\]\s]+)\]")  # [tx:10482], [feat:1:A:2022-09-10#cnt_24h]
+# [tx:10482], [feat:1:A:2022-09-10#cnt_24h], 그리고 한 괄호에 여럿인 [tx:1, tx:2]
+CITE = re.compile(r"\[([a-z]+:[^\]]+)\]")
 SENTENCE_END = re.compile(r"(?<=[.!?。])\s+|\n")
 # 평가·판단 단어(ADR 0015 보강). 근거는 숫자·사실만 담으므로 초안에도 평가어가 있으면 안 된다.
 # 어간+어미로 잡는다(높게·높은·높다·높아·높았). "이상"·"적다"처럼 다른 뜻이 흔한 말은 넣지 않는다.
@@ -44,6 +45,11 @@ def require(facts: list[Fact], what: str) -> list[Fact]:
     return facts
 
 
+def cited(text: str) -> list[str]:
+    """글에 인용된 근거 id. 괄호 하나에 쉼표로 여럿이면 나눠서 센다."""
+    return [i.strip() for group in CITE.findall(text) for i in group.split(",") if i.strip()]
+
+
 def sentences(body: str) -> list[str]:
     return [s.strip() for s in SENTENCE_END.split(body) if s.strip()]
 
@@ -53,7 +59,7 @@ def uncited(body: str, known: set[str]) -> list[str]:
     parts = sentences(body)
     problems = [] if parts else ["본문이 비었다"]
     for i, s in enumerate(parts, 1):
-        ids = CITE.findall(s)
+        ids = cited(s)
         if not ids:
             problems.append(f"{i}번째 문장 인용 없음: {s[:40]}")
         problems += [f"{i}번째 문장 모르는 id [{u}]" for u in sorted(set(ids) - known)]
