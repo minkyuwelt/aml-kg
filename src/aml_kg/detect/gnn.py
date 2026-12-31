@@ -202,8 +202,12 @@ def _step(model: Sage, opt, loss_fn, g: Graph) -> float:
     return float(loss.detach())
 
 
-def write(driver, g: Graph, out: np.ndarray, columns=COLUMNS, chunk: int = 10_000) -> int:
-    """Neo4j Account에 gnn_* 속성(columns)으로. 계좌 수를 돌려준다."""
+def write(driver, g: Graph, out: np.ndarray, columns=COLUMNS, chunk: int = 1_000) -> int:
+    """Neo4j Account에 gnn_* 속성(columns)으로. 계좌 수를 돌려준다.
+
+    한 번에 chunk 계좌씩. 1만이면 새 속성 33개를 붙이는 쓰기(seed 1·2)가 트랜잭션 메모리 한도
+    1.4GiB를 넘었다(값만 바꾸는 seed 0은 됐다). 1,000은 센 값이 아니라 10분의 1로 잡은 여유다.
+    """
     rows = [{"id": a, "props": dict(zip(columns, map(float, r), strict=True))}
             for a, r in zip(g.ids, out, strict=True)]  # fmt: skip
     for start in range(0, len(rows), chunk):
