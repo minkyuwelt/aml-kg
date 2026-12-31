@@ -57,7 +57,7 @@ def measure(facts: list[Fact], draft: metrics.Regenerate, counterfactual: bool) 
         "facts": len(facts),
         "validity": _pair(metrics.citation_validity(body, facts)),
         "support": _pair(metrics.support_ratio(checks)),
-        "unsupported": [c.sentence for c in checks if c.missing],
+        "unsupported": [[", ".join(c.missing), c.sentence] for c in checks if c.missing],
     }
     if counterfactual:
         out["counterfactual"] = _pair(metrics.counterfactual(body, facts, draft))

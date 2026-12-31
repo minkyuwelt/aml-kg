@@ -41,7 +41,7 @@ def test_measure_counts_three_ratios_and_append_load_summarize(tmp_path):
 
     row = batch.measure(facts, draft, counterfactual=True)
     assert row["validity"] == [2, 2] and row["support"] == [1, 2]  # 999는 근거에 없다
-    assert row["counterfactual"] == [2, 2] and len(row["unsupported"]) == 1
+    assert row["counterfactual"] == [2, 2] and row["unsupported"][0][0] == "999"
     path = tmp_path / "out" / "m.jsonl"
     batch.append({"account": "1:A", "date": "2022-09-10", "tier": "red", **row}, path)
     plain = batch.measure(facts, draft, counterfactual=False)
@@ -63,7 +63,7 @@ def test_result_path_names_one_file_per_served_model():
 
 def test_compare_gives_one_row_per_file_and_flags_different_alerts(tmp_path):
     row = {"body": "가 [tx:1].", "seconds": 4.0, "numbers": 2, "tier": "red", "date": "2022-09-10"}
-    row |= {"validity": [1, 1], "support": [1, 2]}
+    row |= {"validity": [1, 1], "support": [1, 2], "unsupported": []}
     for name, accounts in (("a", ["1:A", "1:B"]), ("b", ["1:A", "1:B"]), ("c", ["1:A"])):
         for acc in accounts:
             batch.append({"model": name, "account": acc, **row}, tmp_path / f"{name}.jsonl")

@@ -273,9 +273,9 @@ agent-eval-compare: ## 모델마다 쌓인 agent-eval 결과를 한 표로(ADR 0
 graph-count: ## Neo4j 라벨별 노드 수·관계 수
 	@docker exec aml-neo4j cypher-shell -u neo4j -p aml-local-only --format plain "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS n ORDER BY label UNION ALL MATCH ()-[r]->() RETURN type(r) AS label, count(*) AS n ORDER BY label"
 
-LLM_MODEL ?= bartowski/Qwen_Qwen3.5-9B-GGUF:Q4_K_M
+LLM_MODEL ?= bartowski/gemma-4-12B-it-GGUF:Q4_K_M
 
-llm-serve: ## 로컬 LLM 서버(llama-server, Metal, Docker 밖) 띄우기. 포트 8090. 처음은 6.2GB 다운로드
+llm-serve: ## 로컬 LLM 서버(llama-server, Metal, Docker 밖) 띄우기. 포트 8090. 처음은 7.7GB 다운로드. 다른 모델: LLM_MODEL=<저장소:양자화>
 	llama-server -hf $(LLM_MODEL) --jinja --port 8090 -c 16384
 
 llm-probe: ## PoC P2: 도구 호출 5건·일반 질문 2건·인용 초안 2건을 보내 표로. 도구 호출 5/5·10초 이내가 통과

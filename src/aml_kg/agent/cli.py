@@ -203,6 +203,9 @@ def _batch_report(path, picked: set[tuple[str, str]]) -> None:
         n = sum(group in ("전체", r["tier"]) for r in rows)
         named = {LABELS[k]: r for k, r in ratios.items() if r.total}
         _metrics_table(named, f"STR 3중 지표 · {group} · 경보 {n}건")
+    for r in rows:
+        for missing, sentence in r["unsupported"]:
+            console.print(f"근거에 없는 숫자 {missing}: {sentence}", markup=False)
     ok = len(rows) == len(picked)
     console.print(
         f"끝 검증: 결과 {len(rows)}줄 / 고른 경보 {len(picked)}건 → {'OK' if ok else '불일치'}"
