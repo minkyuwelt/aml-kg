@@ -54,6 +54,23 @@ def test_fit_green_is_lowest_event_best_with_margin_and_red_is_budget_rank():
     assert red == 0.9  # 보정 기간 1등 점수
 
 
+def test_fit_scores_a_calibration_event_by_all_its_alerts_not_only_the_window():
+    # 사건 2의 뒤쪽 거래: 1:D 09-11을 0.95로 잡는다 → 사건 2는 0.5가 아니라 0.95 (ADR 0032)
+    a = alerts().set_column(3, "score", pa.array([0.9, 0.5, 0.2, 0.95, 0.7, 0.1, 0.03]))
+    tail = pa.table(
+        {
+            "pattern_id": pa.array([2], pa.int32()),
+            "account": ["1:D"],
+            "day": pa.array([date(2022, 9, 11)], pa.date32()),
+        }
+    )
+    days = pa.concat_tables([laundering(), tail])
+    assert tiers.calib_best(a, days) == {1: 0.9, 2: 0.95}  # 확인 사건 3·4는 들어가지 않는다
+    green, red = tiers.fit(a, days, budget=1)
+    assert green == 0.9 * (1 - tiers.MARGIN)
+    assert red == 0.9  # RED는 보정 기간 경보의 예산 등수 그대로
+
+
 def test_assign_and_missed_events():
     a = alerts()
     tiered = a.set_column(4, "tier", tiers.assign(a["score"].to_numpy(), (0.45, 0.9)))

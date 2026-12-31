@@ -1,7 +1,9 @@
 """세 구간 경계(8단계, ADR 0011). score < GREEN → green(자동 종결), ≥ RED → red, 사이 → yellow.
 
 경계는 코드 상수 BOUNDS. 값은 보정 기간(EVAL_START ≤ 날짜 < CHECK_START)에서 `tiers --fit`이
-계산해 출력하고 사람이 옮겨 적는다. CHECK_START부터 새로 시작한 세탁 사건(확인 사건) 중
+계산해 출력하고 사람이 옮겨 적는다. GREEN은 보정 기간에 경보가 있는 사건(보정 사건)마다 그 사건의
+경보 전체에서 최고 점수를 구해 정한다. 날짜로 자른 조각만 보지 않는다(ADR 0032).
+CHECK_START부터 새로 시작한 세탁 사건(확인 사건) 중
 경보가 전부 green인 사건이 하나라도 있으면 통과가 아니다(ADR 0027).
 데이터나 모델 출력이 BOUNDS를 바꾸는 경로는 없다(safety.md).
 green 중 REVIEW_ONE_IN건에 하나는 재검토 표본(계좌:날짜 해시, 재현 가능)으로 조사관 큐에 섞는다.
@@ -33,7 +35,7 @@ BOUNDS: dict[str, tuple[float, float]] = {
 # model → 🟢를 함께 판단하는 모델. 둘 다 GREEN 아래여야 green(ADR 0022)
 SECOND: dict[str, str] = {"xgb_gnn": "xgb_graph"}
 KEY = ["account", "alert_date"]
-# GREEN = 보정 기간 사건별 최고 점수의 최솟값 × (1 - MARGIN)
+# GREEN = 보정 사건별 최고 점수(사건 전체 경보, ADR 0032)의 최솟값 × (1 - MARGIN)
 # 센 값(ADR 0024): 보정 기간(09-08~09) 최저 사건(291, 0.6294)이 둘째(305, 0.7992)보다 21.2% 낮았다
 # → 올림 0.22(docs/runs/2026-12-30-fx-convert-mac.md). 처음 값 0.10, 그다음 0.20(센 값 0.195)
 MARGIN = 0.22
@@ -62,6 +64,16 @@ def event_best(alerts: pa.Table, days: pa.Table) -> dict[int, float]:
     return dict(zip(best["pattern_id"].to_pylist(), best["score_max"].to_pylist(), strict=True))
 
 
+def calib_best(alerts: pa.Table, days: pa.Table) -> dict[int, float]:
+    """보정 사건(보정 기간에 경보가 있는 사건)마다 그 사건의 경보 전체에서 최고 점수(ADR 0032).
+
+    보정 기간 뒤로 이어지는 사건을 날짜로 자르면 뒤에서 잡히는 사건이 낮은 점수로 적힌다.
+    """
+    seen = event_best(between(alerts, EVAL_START.date(), CHECK_START.date()), days)
+    whole = event_best(alerts, days)
+    return {p: whole[p] for p in seen}
+
+
 def judged(alerts: pa.Table, second: pa.Table) -> pa.Table:
     """🟢 판단용 표: score를 두 모델 점수 중 높은 쪽으로 바꾼다. 행 순서는 alerts 그대로."""
     other = second.select([*KEY, "score"]).rename_columns([*KEY, "other"])
@@ -76,13 +88,12 @@ def judged(alerts: pa.Table, second: pa.Table) -> pa.Table:
 def fit(
     alerts: pa.Table, days: pa.Table, budget: int, judge: pa.Table | None = None
 ) -> tuple[float, float]:
-    """보정 기간의 (GREEN, RED). GREEN = 사건별 최고 점수 최솟값 × (1 - MARGIN), RED = 예산 등수.
+    """(GREEN, RED). GREEN = 보정 사건별 최고 점수 최솟값 × (1 - MARGIN), RED = 보정 기간 예산 등수.
 
     judge(🟢 판단용 표)를 주면 GREEN만 그 점수로 정한다.
     """
     calib = between(alerts, EVAL_START.date(), CHECK_START.date())
-    seen = calib if judge is None else between(judge, EVAL_START.date(), CHECK_START.date())
-    best = event_best(seen, days)
+    best = calib_best(alerts if judge is None else judge, days)
     if not best:
         raise SystemExit("보정 기간에 경보가 붙은 세탁 사건이 없다")
     green = min(best.values()) * (1 - MARGIN)
@@ -93,17 +104,15 @@ def fit(
 
 def green_if_missing(alerts: pa.Table, days: pa.Table, allow: int) -> tuple[float, float]:
     """참고용: 놓침 allow건을 허용하면 GREEN이 얼마가 되고 평가 경보의 몇 %가 green인가."""
-    calib = between(alerts, EVAL_START.date(), CHECK_START.date())
-    best = sorted(event_best(calib, days).values())
+    best = sorted(calib_best(alerts, days).values())
     green = best[min(allow, len(best) - 1)] * (1 - MARGIN)
     share = float(pc.mean(pc.less(alerts["score"], green)).as_py() or 0.0)
     return green, share
 
 
 def floor(alerts: pa.Table, days: pa.Table, k: int = 3) -> list[tuple[int, float]]:
-    """보정 기간 세탁 사건 중 최고 점수가 가장 낮은 k개 (사건 번호, 점수), 낮은 순."""
-    calib = between(alerts, EVAL_START.date(), CHECK_START.date())
-    return sorted(event_best(calib, days).items(), key=lambda kv: kv[1])[:k]
+    """보정 사건 중 최고 점수가 가장 낮은 k개 (사건 번호, 점수), 낮은 순."""
+    return sorted(calib_best(alerts, days).items(), key=lambda kv: kv[1])[:k]
 
 
 def counted_margin(alerts: pa.Table, days: pa.Table) -> float:
