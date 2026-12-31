@@ -41,7 +41,7 @@ def test_measure_counts_three_ratios_and_append_load_summarize(tmp_path):
 
     row = batch.measure(facts, draft, counterfactual=True)
     assert row["validity"] == [2, 2] and row["support"] == [1, 2]  # 999는 근거에 없다
-    assert row["counterfactual"] == [2, 2] and len(row["unsupported"]) == 1
+    assert row["counterfactual"] == [2, 2] and row["unsupported"][0][0] == "999"
     path = tmp_path / "out" / "m.jsonl"
     batch.append({"account": "1:A", "date": "2022-09-10", "tier": "red", **row}, path)
     plain = batch.measure(facts, draft, counterfactual=False)
@@ -51,3 +51,26 @@ def test_measure_counts_three_ratios_and_append_load_summarize(tmp_path):
     s = batch.summarize(rows)
     assert (s["전체"]["support"].hit, s["전체"]["support"].total) == (2, 4)
     assert s["red"]["counterfactual"].total == 2 and s["yellow"]["counterfactual"].total == 0
+
+
+def test_result_path_names_one_file_per_served_model():
+    p = batch.result_path("/Users/x/models/Qwen_Qwen3.5-9B-Q4_K_M.gguf")
+    assert p.name == "Qwen_Qwen3.5-9B-Q4_K_M.jsonl"
+    assert batch.result_path("bartowski/gemma-4-12B-it-GGUF:Q4_K_M", "r2").name == (
+        "gemma-4-12B-it-GGUF_Q4_K_M.r2.jsonl"
+    )
+
+
+def test_compare_gives_one_row_per_file_and_flags_different_alerts(tmp_path):
+    row = {"body": "가 [tx:1].", "seconds": 4.0, "numbers": 2, "tier": "red", "date": "2022-09-10"}
+    row |= {"validity": [1, 1], "support": [1, 2], "unsupported": []}
+    for name, accounts in (("a", ["1:A", "1:B"]), ("b", ["1:A", "1:B"]), ("c", ["1:A"])):
+        for acc in accounts:
+            batch.append({"model": name, "account": acc, **row}, tmp_path / f"{name}.jsonl")
+    got = {r["name"]: r for r in batch.compare(tmp_path)}
+    assert got["a"]["alerts"] == 2 and got["a"]["support"].total == 4 and got["a"]["seconds"] == 4
+    assert got["a"]["sentences"] == 2 and got["a"]["empty"] == 0
+    assert not got["a"]["same_alerts"] and got["c"]["same_alerts"]  # 공통은 1:A뿐
+    (tmp_path / "c.jsonl").unlink()
+    assert all(r["same_alerts"] for r in batch.compare(tmp_path))
+    assert batch.compare(tmp_path / "none") == []
