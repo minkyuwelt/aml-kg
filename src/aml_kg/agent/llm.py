@@ -30,10 +30,19 @@ def prompt(facts: list[Fact], problems: list[str] | None = None) -> str:
     return text
 
 
+def served_model(base_url: str = settings.llm_base_url) -> str:
+    """llama-server가 지금 띄운 모델 이름. 서버가 없으면 여기서 실패한다."""
+    return _client(base_url).models.list().data[0].id
+
+
+def _client(base_url: str) -> OpenAI:
+    return OpenAI(base_url=base_url, api_key="local", timeout=120)
+
+
 def local_drafter(base_url: str = settings.llm_base_url) -> Drafter:
     """llama-server의 첫 모델로 초안을 쓰는 함수를 만든다."""
-    client = OpenAI(base_url=base_url, api_key="local", timeout=120)
-    model = client.models.list().data[0].id
+    client = _client(base_url)
+    model = served_model(base_url)
 
     def draft(text: str) -> str:
         resp = client.chat.completions.create(

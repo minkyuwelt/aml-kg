@@ -5,6 +5,7 @@ draft   순서도 전체: 꾸러미 → LLM 초안 → 인용 검사 → 저장 
 cypher  읽기 전용 Cypher 한 줄.
 metrics 3중 지표(ADR 0009): 꾸러미 → 초안 1회(검사 없이) → 인용 유효율·증거 지지율, -c면 반사실도.
 metrics-batch  같은 지표를 🔴·🟡 경보 20건에(--check → --limit 2 → 본 실행, 끊기면 --resume).
+metrics-compare  모델마다 쌓인 metrics-batch 결과를 한 표로(ADR 0033).
 """
 
 import time
@@ -142,50 +143,62 @@ def metrics_cmd(account: Account, date_: Day, counterfactual: Counter = False) -
 Check = Annotated[bool, typer.Option("--check", help="입력·연결만 점검하고 끝낸다")]
 Limit = Annotated[int, typer.Option("--limit", help="경보 수(짝수). 표본은 2")]
 Resume = Annotated[bool, typer.Option("--resume", help="결과 파일에 있는 경보는 건너뛴다")]
+Tag = Annotated[str, typer.Option("--tag", help="같은 모델을 한 번 더 잴 때 파일 이름에 붙일 말")]
 LABELS = {"validity": "인용 유효율", "support": "증거 지지율", "counterfactual": "반사실 충실도"}
 
 
 @app.command("metrics-batch")
 def metrics_batch_cmd(
-    check: Check = False, limit: Limit = batch.N, resume: Resume = False, cf: Counter = False
+    check: Check = False,
+    limit: Limit = batch.N,
+    resume: Resume = False,
+    cf: Counter = False,
+    tag: Tag = "",
 ) -> None:
-    """3중 지표를 🔴·🟡 경보 여러 건에. 경보마다 결과 한 줄을 batch.RESULT_PATH에 붙인다."""
+    """3중 지표를 🔴·🟡 경보 여러 건에. 경보마다 결과 한 줄을 모델별 파일에 붙인다."""
     alerts = lake.read("aml", "alerts", where=f"model = '{DEFAULT_MODEL}'")
     picked = batch.pick(alerts, limit)
     driver = store.connect()
     driver.verify_connectivity()
-    drafter = llm.local_drafter()  # llama-server가 없으면 여기서 실패한다
-    done = {(r["account"], r["date"]) for r in batch.load()} if resume else set()
+    model = llm.served_model()  # llama-server가 없으면 여기서 실패한다
+    path = batch.result_path(model, tag)
+    done = {(r["account"], r["date"]) for r in batch.load(path)} if resume else set()
     todo = [p for p in picked if p[:2] not in done]
     reds = sum(tier == "red" for *_, tier in picked)
     console.print(
         f"경보 {alerts.num_rows:,}건 중 {len(picked)}건 선택(🔴 {reds} · 🟡 {len(picked) - reds}),"
-        f" 남은 것 {len(todo)}건 · Neo4j OK · llama-server OK · 결과 파일 {batch.RESULT_PATH}"
+        f" 남은 것 {len(todo)}건 · Neo4j OK · LLM {model} · 결과 파일 {path}",
+        markup=False,
     )
     if check or len(picked) < limit:
         driver.close()
         console.print("[green]점검 OK[/]" if len(picked) == limit else "[red]🔴·🟡 경보 부족[/]")
         raise typer.Exit(0 if len(picked) == limit else 1)
-    if not resume and batch.RESULT_PATH.exists():
-        batch.RESULT_PATH.unlink()  # 새로 시작: 옛 줄과 섞이지 않게
-    gather, t0 = _gather(driver), time.time()
+    if not resume and path.exists():
+        path.unlink()  # 새로 시작: 옛 줄과 섞이지 않게
+    _measure_all(todo, _gather(driver), path, model, cf)
+    driver.close()
+    _batch_report(path, {p[:2] for p in picked})
+
+
+def _measure_all(todo: list, gather: Callable, path, model: str, cf: bool) -> None:
+    """남은 경보를 하나씩 재고 끝날 때마다 한 줄을 붙인다(체크포인트)."""
+    drafter, t0 = llm.local_drafter(), time.time()
     for i, (account, day, tier) in enumerate(todo, 1):
         facts = gather(account, date.fromisoformat(day))
         row = batch.measure(facts, lambda fs: drafter(llm.prompt(fs)), cf)
-        batch.append({"account": account, "date": day, "tier": tier, **row})
+        batch.append({"model": model, "account": account, "date": day, "tier": tier, **row}, path)
         per = (time.time() - t0) / i
         left = per * (len(todo) - i) / 60
         line = f"{i}/{len(todo)} {tier} {account} {day} · 근거 {row['facts']}개"
         console.print(f"{line} · {per:.0f}초/건, 남은 시간 약 {left:.1f}분", markup=False)
-    driver.close()
     per = (time.time() - t0) / max(len(todo), 1)
     console.print(f"경보 한 건에 {per:.0f}초 → {batch.N}건이면 약 {per * batch.N / 60:.0f}분")
-    _batch_report({p[:2] for p in picked})
 
 
-def _batch_report(picked: set[tuple[str, str]]) -> None:
+def _batch_report(path, picked: set[tuple[str, str]]) -> None:
     """구간별·전체 표와 끝 검증(결과 줄 수 = 고른 경보 수)."""
-    rows = [r for r in batch.load() if (r["account"], r["date"]) in picked]
+    rows = [r for r in batch.load(path) if (r["account"], r["date"]) in picked]
     for group, ratios in batch.summarize(rows).items():
         n = sum(group in ("전체", r["tier"]) for r in rows)
         named = {LABELS[k]: r for k, r in ratios.items() if r.total}
@@ -195,6 +208,28 @@ def _batch_report(picked: set[tuple[str, str]]) -> None:
         f"끝 검증: 결과 {len(rows)}줄 / 고른 경보 {len(picked)}건 → {'OK' if ok else '불일치'}"
     )
     raise typer.Exit(0 if ok else 1)
+
+
+@app.command("metrics-compare")
+def metrics_compare_cmd() -> None:
+    """모델별 결과 파일을 한 표로. 같은 경보를 잰 파일끼리만 비교가 된다."""
+    rows = batch.compare()
+    t = Table(title=f"모델 비교 ({batch.RESULT_DIR})")
+    heads = ("파일", "경보", "유효율", "지지율", "반사실", "빈 초안", "문장/건", "숫자/건", "초/건")
+    for h in heads:
+        t.add_column(h, justify="left" if h == "파일" else "right")
+    for r in rows:
+        ratios = [_ratio(r[k]) for k in batch.RATIOS]
+        size = [f"{r[k]:.1f}" for k in ("sentences", "numbers", "seconds")]
+        t.add_row(r["name"], str(r["alerts"]), *ratios, str(r["empty"]), *size)
+    console.print(t)
+    same = all(r["same_alerts"] for r in rows) and len({r["alerts"] for r in rows}) <= 1
+    console.print(f"같은 경보를 쟀나: {'OK' if rows and same else '아니다 — 비교하지 않는다'}")
+    raise typer.Exit(0 if rows and same else 1)
+
+
+def _ratio(r: metrics.Ratio) -> str:
+    return "-" if r.rate is None else f"{r.rate:.2f} ({r.hit}/{r.total})"
 
 
 def _metrics_table(rows: dict[str, metrics.Ratio], title: str) -> None:
