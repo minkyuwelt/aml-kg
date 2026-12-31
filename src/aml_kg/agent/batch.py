@@ -48,21 +48,37 @@ def measure(facts: list[Fact], draft: metrics.Regenerate, counterfactual: bool) 
     """경보 하나: 초안 1회(검사·저장 없이) → 지표 셋의 (분자, 분모)와 초안 본문."""
     t0 = time.time()
     body = draft(facts)
-    seconds = round(time.time() - t0, 1)
-    checks = metrics.evidence_support(body, facts)
     out = {
         "body": body,
-        "seconds": seconds,
-        "numbers": len(metrics.numbers(body)),
+        "seconds": round(time.time() - t0, 1),
         "facts": len(facts),
         "evidence": [[f.id, f.text] for f in facts],  # 채점을 고치면 다시 셀 수 있게
-        "validity": _pair(metrics.citation_validity(body, facts)),
-        "support": _pair(metrics.support_ratio(checks)),
-        "unsupported": [[", ".join(c.missing), c.sentence] for c in checks if c.missing],
+        **score(body, facts),
     }
     if counterfactual:
         out["counterfactual"] = _pair(metrics.counterfactual(body, facts, draft))
     return out
+
+
+def score(body: str, facts: list[Fact]) -> dict:
+    """초안과 근거만으로 정해지는 값(모델을 다시 부르지 않는다)."""
+    checks = metrics.evidence_support(body, facts)
+    return {
+        "numbers": len(metrics.numbers(body)),
+        "validity": _pair(metrics.citation_validity(body, facts)),
+        "support": _pair(metrics.support_ratio(checks)),
+        "unsupported": [[", ".join(c.missing), c.sentence] for c in checks if c.missing],
+    }
+
+
+def rescore(path: Path) -> int:
+    """저장된 초안·근거로 유효율·지지율을 다시 센다(반사실은 그대로). 바뀐 줄 수를 돌려준다."""
+    rows = load(path)
+    new = [r | score(r["body"], [Fact(i, "", t) for i, t in r["evidence"]]) for r in rows]
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in new))
+    tmp.replace(path)
+    return sum(a != b for a, b in zip(rows, new, strict=True))
 
 
 def _pair(r: metrics.Ratio) -> list[int]:
